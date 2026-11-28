@@ -203,6 +203,8 @@ export const gameChat = chat.agent({
 
     return streamText({
       tools,
+      // File tools can edit the same path and must see the preceding write.
+      toolCallConcurrency: 1,
       model,
       // `instructions`, not the deprecated `system`. Passed here rather than
       // through `chat.prompt.set()` because the prompt is static — there is no
