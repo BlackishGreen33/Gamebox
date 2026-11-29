@@ -7,6 +7,8 @@ description: Build and revise a playable browser game with the Gamebox tools. Us
 
 Build one game per conversation. The player can try the running game next to the chat.
 
+Reply directly to greetings and questions you can answer from the conversation. Use game file tools when you need to inspect or change the game.
+
 ## Start a new game
 
 1. Read the premise and the player's previous answers. Review the choices below in order and skip anything already settled or safe to decide yourself.
@@ -18,7 +20,7 @@ Build one game per conversation. The player can try the running game next to the
    - **Look** covers art direction, camera, and scale.
    - **Feel** covers pace, weight, and feedback.
 2. For each choice that matters to the build, call `ask_player` with the dimension, one question, and two to four distinct options you can build. Wait for the answer before deciding whether another question is needed. Use earlier answers to shape later options.
-3. Once the important choices are settled, decide the remaining details and build the first playable version in that turn. Start with the main mechanic, use the existing `engine/` toolkit, and replace the welcome screen with the game.
+3. Once the important choices are settled, decide the remaining details and build the first playable version in that turn. Start with the main mechanic, use the existing `engine/` toolkit for 3D, and replace the welcome screen with the game.
 
 ## Revise a game
 

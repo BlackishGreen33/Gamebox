@@ -1,5 +1,5 @@
 import type { Sandbox } from "@daytona/sdk/v0";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { getDaytona } from "@/libs/daytona/client";
 // Imported straight from `./client` rather than `@/libs/db`, like the chat
@@ -26,27 +26,34 @@ export const GAME_DIR = "/home/daytona/game";
  * a sandbox that exists and is seeded, and a crash in between leaks an unused
  * sandbox rather than pointing the game at a half-built one.
  */
-export async function createGameSandbox(gameId: string): Promise<{ sandbox: Sandbox }> {
+async function createGameSandbox(gameId: string): Promise<{ sandbox: Sandbox }> {
   const startedAt = performance.now();
   const { folders, files } = await readRuntimeFiles(GAME_DIR);
 
   const sandbox = await getDaytona().create({ labels: { gameId } });
 
-  await sandbox.fs.createFolder(GAME_DIR, "755");
-
-  for (const folder of folders) {
-    await sandbox.fs.createFolder(folder, "755");
+  try {
+    await sandbox.fs.createFolder(GAME_DIR, "755");
+    for (const folder of folders) {
+      await sandbox.fs.createFolder(folder, "755");
+    }
+    await sandbox.fs.uploadFiles(files);
+  } catch (error) {
+    await discardUnlinkedSandbox(sandbox);
+    throw error;
   }
 
-  // One request for the whole tree rather than one per file, so seeding costs
-  // the same round trip whether `runtime/` holds one file or twenty.
-  await sandbox.fs.uploadFiles(files);
+  const [linked] = await db
+    .update(games)
+    .set({ sandboxId: sandbox.id })
+    .where(and(eq(games.id, gameId), isNull(games.sandboxId)))
+    .returning({ id: games.id });
 
-  await db.update(games).set({ sandboxId: sandbox.id }).where(eq(games.id, gameId));
+  if (!linked) {
+    await discardUnlinkedSandbox(sandbox);
+    return getGameSandbox(gameId);
+  }
 
-  // The one place a sandbox comes into existence, and the slowest step in a
-  // game's first turn — a create that has crept from seconds to a minute is
-  // visible here and nowhere else, which is why the duration is on it.
   logger.info(logger.fmt`Created sandbox for game ${gameId}`, {
     "game.id": gameId,
     "sandbox.id": sandbox.id,
@@ -56,6 +63,14 @@ export async function createGameSandbox(gameId: string): Promise<{ sandbox: Sand
   });
 
   return { sandbox };
+}
+
+async function discardUnlinkedSandbox(sandbox: Sandbox) {
+  try {
+    await sandbox.delete();
+  } catch (error) {
+    logger.warn(logger.fmt`Could not discard unlinked sandbox ${sandbox.id}`, describeError(error));
+  }
 }
 
 /**
@@ -144,15 +159,7 @@ export async function deleteGameSandboxes(gameId: string, sandboxId?: string | n
 
 /**
  * The game's sandbox, created if it has none and started if it was stopped.
- *
- * Every tool the agent calls needs a running sandbox and none of them should
- * have to care why one might be missing, so this is the single entry point:
- * a tool asks for the game's sandbox and either gets a usable one or an error.
- *
- * `onChatStart` already creates the sandbox before the first turn streams, so
- * the create path here is a fallback — it covers games that predate sandboxes
- * and a first turn whose creation crashed. Sandboxes also stop themselves once
- * idle, which is the common case for a thread resumed after a while.
+ * Game file tools call this only when the agent needs the workspace.
  */
 export async function getGameSandbox(gameId: string): Promise<{ sandbox: Sandbox }> {
   const [game] = await db.select({ sandboxId: games.sandboxId }).from(games).where(eq(games.id, gameId)).limit(1);
@@ -169,11 +176,6 @@ export async function getGameSandbox(gameId: string): Promise<{ sandbox: Sandbox
   }
 
   if (!game.sandboxId) {
-    // The fallback path described above. It is meant to be rare, so it is a
-    // warning rather than an info: a run of these means `onChatStart` is
-    // failing and every first turn is paying the create cost mid-stream.
-    logger.warn(logger.fmt`Game ${gameId} had no sandbox at tool time, creating one`, { "game.id": gameId });
-
     return createGameSandbox(gameId);
   }
 

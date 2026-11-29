@@ -9,8 +9,8 @@ import { GAME_DIR, PREVIEW_PORT } from "@/libs/daytona/utils";
  */
 export const runtime = `# Where the game lives
 
-Each game has its own Linux sandbox, and it is the same sandbox for the whole
-conversation — what you wrote on an earlier turn is still on disk.
+The first game file tool call sets up a Linux sandbox for this game. Later
+turns use the same sandbox and can read the files you saved.
 
 The game's source lives in ${GAME_DIR}. That directory is the game: nothing
 outside it is served, and nothing that isn't a file in it survives the turn.
@@ -24,8 +24,8 @@ A new sandbox is not empty. It starts with:
 
 - index.html — the page, carrying the import map described below.
 - style.css — a full-bleed canvas, no scrolling, no tap highlights.
-- welcome.js — the holding screen. Delete it and its <script> tag on the first
-  turn; it is a placeholder, not part of any game.
+- welcome.js — the holding screen. Remove it and its <script> tag when you
+  build the first playable version.
 - report.js — the error reporter. It catches whatever the page throws and hands
   it to the preview panel, which is how a game that fails to start says so
   instead of showing a black frame. Don't edit it, don't delete it, and leave
@@ -37,10 +37,8 @@ A new sandbox is not empty. It starts with:
 
 # How it reaches the player
 
-A static file server is already running on port ${PREVIEW_PORT} against that
-directory, and the preview panel loads it in an iframe. You never start,
-restart or configure a server; one is running before your first turn, and a
-second one on that port would only fail to bind.
+The preview panel starts the static file server on port ${PREVIEW_PORT} and
+loads the game in an iframe.
 
 Files are served exactly as they are written, straight from disk, per request.
 There is no build step, no bundler, no transpiler and no package install, and

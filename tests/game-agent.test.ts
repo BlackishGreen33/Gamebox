@@ -5,8 +5,14 @@ import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { expect, it, vi } from "vitest";
 
+import { getGameSandbox } from "@/libs/daytona/utils";
 import { gameChat } from "@/trigger/chat";
 
+const { provisionSandbox } = vi.hoisted(() => ({ provisionSandbox: vi.fn() }));
+const usage = {
+  inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 1, text: 1, reasoning: undefined },
+};
 let html: string;
 let model: MockLanguageModelV4;
 
@@ -22,8 +28,8 @@ vi.mock("@/libs/games/models", () => ({ getGameModel: () => model, getGameModelI
 vi.mock("@/libs/daytona/utils", () => ({
   GAME_DIR: "/game",
   PREVIEW_PORT: 3000,
-  createGameSandbox: vi.fn(),
-  getGameSandbox: async () => ({
+  createGameSandbox: provisionSandbox,
+  getGameSandbox: vi.fn(async () => ({
     sandbox: {
       fs: {
         getFileDetails: () => ({ isDir: false, size: Buffer.byteLength(html) }),
@@ -37,15 +43,40 @@ vi.mock("@/libs/daytona/utils", () => ({
         },
       },
     },
-  }),
+  })),
 }));
 
+it("replies to a greeting without opening a Daytona sandbox", async () => {
+  vi.clearAllMocks();
+  model = new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: simulateReadableStream({
+        initialDelayInMs: null,
+        chunkDelayInMs: null,
+        chunks: [
+          { type: "text-start", id: "reply" },
+          { type: "text-delta", id: "reply", delta: "你好！" },
+          { type: "text-end", id: "reply" },
+          { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage },
+        ],
+      }),
+    }),
+  });
+
+  const chat = mockChatAgent(gameChat);
+  try {
+    const turn = await chat.sendMessage({ id: "u1", role: "user", parts: [{ type: "text", text: "你好" }] });
+    expect(turn.chunks).toContainEqual(expect.objectContaining({ type: "text-delta", delta: "你好！" }));
+    expect(provisionSandbox).not.toHaveBeenCalled();
+    expect(getGameSandbox).not.toHaveBeenCalled();
+  } finally {
+    await chat.close();
+  }
+});
+
 it("keeps both edits to the preview when the model emits them in one step", async () => {
+  vi.clearAllMocks();
   html = '<title>Welcome</title>\n<script src="welcome.js"></script>';
-  const usage = {
-    inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
-    outputTokens: { total: 1, text: 1, reasoning: undefined },
-  };
   let firstStep = true;
   model = new MockLanguageModelV4({
     doStream: async () => {
@@ -86,6 +117,7 @@ it("keeps both edits to the preview when the model emits them in one step", asyn
       parts: [{ type: "text", text: "Build Lantern Orbit" }],
     });
     expect(turn.chunks.filter(({ type }) => type === "tool-output-available")).toHaveLength(2);
+    expect(getGameSandbox).toHaveBeenCalledExactlyOnceWith(chat.chatId);
     expect(html).toBe('<title>Lantern Orbit</title>\n<script src="game.js"></script>');
   } finally {
     await chat.close();

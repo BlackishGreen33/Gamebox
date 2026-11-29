@@ -3,7 +3,6 @@ import { stepCountIs } from "ai";
 
 import { chargeStep, hasCreditsToBuild, OUT_OF_CREDITS } from "@/libs/billing/ledger";
 import { getModelRates, priceStep } from "@/libs/billing/pricing";
-import { createGameSandbox } from "@/libs/daytona/utils";
 import { recordChatOutcome } from "@/libs/games/chat-delivery";
 import { loadGameMessages, loadGameOrgId, saveGameMessages, saveGameTurn } from "@/libs/games/chat-store";
 import { gameInstructions } from "@/libs/games/instructions";
@@ -67,25 +66,6 @@ export const gameChat = chat.agent({
 
     return stored;
   },
-  // Fires once per game, on the first message of its thread — so the sandbox
-  // is created exactly once and is already seeded before `run` streams a reply.
-  onChatStart: async ({ chatId }) => {
-    try {
-      await createGameSandbox(chatId);
-    } catch (error) {
-      // Fires exactly once per game, and everything the agent does afterwards
-      // needs what it builds. Failing here doesn't stop the turn — the tools
-      // fall back to creating a sandbox themselves — but it does mean the first
-      // turn pays that cost mid-stream, and it is the explanation for the
-      // `getGameSandbox` warning that follows.
-      logger.error(logger.fmt`Could not create the sandbox for game ${chatId}`, {
-        "game.id": chatId,
-        ...describeError(error),
-      });
-
-      throw error;
-    }
-  },
   // Persist the thread before the turn streams, then check credits if enabled.
   onTurnStart: async ({ chatId, uiMessages }) => {
     // The thread as the runtime has it, which on the turn that answers an
@@ -104,10 +84,8 @@ export const gameChat = chat.agent({
       return;
     }
 
-    // Checked on every turn, including the first turn of a continuation run —
-    // which is where `onChatStart` would have missed it. The session-start
-    // check in `@/libs/games/chat-actions` is the other half: this one catches
-    // the thread that was affordable when it opened and is not any more.
+    // The session-start check in `@/libs/games/chat-actions` lets the thread
+    // open. Check again each turn because its balance can change.
     //
     // Deliberately *not* per step. A turn that has started is paid for to the
     // end, overdraft and all, because a game abandoned mid-write has cost the

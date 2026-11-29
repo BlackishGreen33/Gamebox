@@ -48,17 +48,8 @@ const preview = new Hono().get("/api/games/:id/preview", async (c) => {
     return c.json({ error: "Game not found" }, 404);
   }
 
-  // Null until the thread's first turn creates the sandbox, and for games made
-  // before sandboxes existed. Neither has anything to preview yet.
+  // A conversation can have several turns before the agent uses a file tool.
   if (!game.sandboxId) {
-    // Expected on a brand-new game, so not a warning — but a game still
-    // answering 409 well after its first turn finished means `onChatStart`
-    // never ran, and this is what shows that.
-    Sentry.logger.info(Sentry.logger.fmt`Preview requested for game ${id} before it has a sandbox`, {
-      "game.id": id,
-      "http.response.status_code": 409,
-    });
-
     return c.json({ error: "Game has no sandbox yet" }, 409);
   }
 
