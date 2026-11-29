@@ -21,7 +21,10 @@ it("uses the configured endpoint and credential for titles and streamed tool cal
 
   const envelope = { id: "chatcmpl-test", created: 1, model: "custom/game-builder" };
   const usage = { prompt_tokens: 15, completion_tokens: 3, total_tokens: 18 };
-  const buildSkill = readFileSync(new URL("../skills/build-browser-game/SKILL.md", import.meta.url), "utf8");
+  const buildSkill = readFileSync(
+    new URL("../src/libs/games/skills/build-browser-game/SKILL.md", import.meta.url),
+    "utf8",
+  );
   let expectUsage = false;
   const fetch = vi.fn(async (input: string, init?: RequestInit) => {
     expect(input).toBe("https://provider.example/gateway/v1/chat/completions");

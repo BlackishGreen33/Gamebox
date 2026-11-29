@@ -122,7 +122,7 @@ Gamebox 在 [Worker](./src/trigger/chat.ts) 和[游戏模块](./src/libs/games/)
 
 Three.js 也可以直接用代码生成场景，或加载 Draco、Meshopt、WebP 和 KTX2 资产。Agent 对共享几何体和材质的重复静态物件使用 `InstancedMesh`。使用新版引擎的游戏在预览中会提示单帧超过 10 万个三角面。
 
-Worker 启动时加载[浏览器游戏制作 Skill](./skills/build-browser-game/SKILL.md)，让模型按其中的流程确认玩法、修改文件，再简短说明改了什么和怎么玩。
+Worker 启动时加载[浏览器游戏制作 Skill](./src/libs/games/skills/build-browser-game/SKILL.md)，让模型按其中的流程确认玩法、修改文件，再简短说明改了什么和怎么玩。
 
 ```mermaid
 flowchart LR
@@ -172,12 +172,12 @@ src/
 │   ├── daytona/          # 游戏沙箱和预览服务器
 │   ├── db/               # Drizzle 表结构和 Postgres 客户端
 │   ├── games/            # Agent 指令、工具、对话存储和游戏初始文件
+│   │   └── skills/       # 游戏制作 Skill 和 Blender 脚本
 │   └── i18n/             # 界面翻译和语言偏好
 ├── trigger/              # 聊天任务和 Worker 初始化
 └── utils/                # 共用工具函数
 e2e/                      # Playwright 测试
 tests/                    # Vitest 测试
-skills/                   # 游戏制作 Skill
 public/                   # 静态资源
 trigger.config.ts         # Worker 配置
 ```

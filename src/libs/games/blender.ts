@@ -9,7 +9,7 @@ import { readGameAsset } from "@/libs/games/assets";
 import { gameAssetPath, MAX_GAME_ASSET_BYTES } from "@/libs/games/chat-options";
 import { describeError, logger } from "@/libs/observability";
 
-const exporter = readFileSync("skills/build-browser-game/export_blender_asset.py");
+const exporter = readFileSync("src/libs/games/skills/build-browser-game/export_blender_asset.py");
 const coordinate = z.number().finite().min(-20).max(20);
 const dimension = z.number().finite().min(0.03).max(20);
 
