@@ -200,3 +200,40 @@
     @apply font-sans;
   }
 }
+
+.chat-markdown :is(h1, h2, h3, h4, h5, h6) {
+  @apply text-base leading-snug font-semibold;
+}
+
+.chat-markdown a {
+  @apply underline underline-offset-3;
+}
+
+.chat-markdown :is(ul, ol) {
+  @apply space-y-1 pl-5;
+}
+
+.chat-markdown ul {
+  @apply list-disc;
+}
+.chat-markdown ol {
+  @apply list-decimal;
+}
+.chat-markdown .contains-task-list {
+  @apply list-none pl-0;
+}
+.chat-markdown blockquote {
+  @apply border-l-2 pl-3 text-muted-foreground;
+}
+.chat-markdown :not(pre) > code {
+  @apply rounded bg-muted px-1 py-0.5 font-mono text-xs;
+}
+.chat-markdown :is(th, td) {
+  @apply border-r border-b px-3 py-1.5 last:border-r-0;
+}
+.chat-markdown th {
+  @apply bg-muted/50 font-semibold;
+}
+.chat-markdown tbody tr:last-child td {
+  @apply border-b-0;
+}

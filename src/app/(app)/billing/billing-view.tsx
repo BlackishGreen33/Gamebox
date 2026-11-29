@@ -3,7 +3,6 @@
 import { PricingTable } from "@clerk/nextjs";
 
 import { MobileSidebarTrigger } from "@/components/app-sidebar";
-import { LanguageSelector } from "@/components/language-selector";
 import { formatCredits } from "@/libs/billing/format";
 import { useI18n } from "@/libs/i18n/context";
 
@@ -13,12 +12,9 @@ export function BillingView({ credits }: { credits: bigint | null }) {
 
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b px-4">
-        <div className="flex items-center gap-1.5">
-          <MobileSidebarTrigger />
-          <h1 className="font-heading text-sm font-medium">{billing.title}</h1>
-        </div>
-        <LanguageSelector />
+      <header className="flex h-12 shrink-0 items-center gap-1.5 border-b px-4">
+        <MobileSidebarTrigger />
+        <h1 className="font-heading text-sm font-medium">{billing.title}</h1>
       </header>
       <div className="mx-auto w-full max-w-3xl px-6 py-10">
         {credits === null ? (

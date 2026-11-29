@@ -1,103 +1,96 @@
 "use client";
 
-import { atom, useAtom } from "jotai";
 import Image from "next/image";
+import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState } from "react";
 
 import { MobileSidebarTrigger } from "@/components/app-sidebar";
 import { ChatComposer } from "@/components/chat-composer";
-import { LanguageSelector } from "@/components/language-selector";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Spinner } from "@/components/ui/spinner";
 import { createGame } from "@/libs/games/actions";
+import type { GameMode } from "@/libs/games/chat-options";
 import { suggestions } from "@/libs/games/suggestions";
 import { useI18n } from "@/libs/i18n/context";
 
-export function NewGameComposer({ modelId }: { modelId?: string }) {
+export function NewGameComposer() {
   const { messages } = useI18n();
-  const [promptAtom] = useState(() => atom(""));
-  const [prompt, setPrompt] = useAtom(promptAtom);
-  const [error, setError] = useState<"organizationRequired" | "createFailed">();
-  const [isPending, startTransition] = useTransition();
+  const [prompt, setPrompt] = useState("");
+  const [error, setError] = useState<Awaited<ReturnType<typeof createGame>> | "createFailed">();
+  const [pending, setPending] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  function handleSubmit(value: string) {
+  async function handleSubmit(value: string, mode: GameMode, attachment?: FormData) {
     setError(undefined);
-    startTransition(async () => {
-      try {
-        const result = await createGame(value);
-        if (result) setError(result);
-      } catch (cause) {
-        unstable_rethrow(cause);
-        setError("createFailed");
-      }
-    });
-  }
-
-  function handleSuggestion(suggestionPrompt: string) {
-    // Into the box as well as into the action: on the happy path the redirect
-    // means nobody sees it, but if the create fails the player is left looking
-    // at the prompt that failed rather than an empty composer — the same
-    // bargain the typed path already makes.
-    setPrompt(suggestionPrompt);
-    handleSubmit(suggestionPrompt);
+    setPending(true);
+    try {
+      const result = await createGame(value, mode, attachment);
+      if (result) setError(result);
+      return !result;
+    } catch (cause) {
+      unstable_rethrow(cause);
+      setError("createFailed");
+      return false;
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
-    <div className="relative flex min-h-svh items-center justify-center px-4 pt-16 pb-6">
-      <div className="absolute inset-x-4 top-3 flex items-center justify-between">
-        <MobileSidebarTrigger />
-        <LanguageSelector className="ml-auto" />
-      </div>
-      <Empty className="w-full flex-none border-0 px-0">
-        <EmptyHeader>
-          <EmptyMedia>
-            <Image src="/logo.svg" alt="" width={48} height={48} />
-          </EmptyMedia>
-          <EmptyTitle className="text-2xl">{messages.home.title}</EmptyTitle>
-          <EmptyDescription>{messages.home.description}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent className="max-w-2xl gap-5">
+    <div className="relative flex min-h-svh items-center justify-center px-4 pt-16 pb-10 sm:px-8 md:pb-28">
+      <MobileSidebarTrigger className="absolute top-2 left-3" />
+      <div className="flex w-full max-w-2xl flex-col gap-6">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <Image src="/logo.svg" alt="" width={48} height={48} className="mb-1 size-12" />
+          <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">{messages.home.title}</h1>
+        </div>
+        <div>
           <ChatComposer
+            inputRef={inputRef}
             value={prompt}
             onValueChange={setPrompt}
             onSubmit={handleSubmit}
-            modelId={modelId}
-            disabled={isPending}
+            pendingLabel={messages.home.creating}
           />
-          {isPending && (
-            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Spinner aria-hidden="true" />
-              {messages.home.creating}
-            </p>
-          )}
           {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {messages.home[error]}
+            <p role="alert" className="mt-2 text-sm text-destructive">
+              {error === "createFailed" || error === "organizationRequired"
+                ? messages.home[error]
+                : messages.composer[error]}
+              {error === "organizationRequired" && (
+                <>
+                  {" "}
+                  <Link href="/settings" className="underline underline-offset-4">
+                    {messages.settings.title}
+                  </Link>
+                </>
+              )}
             </p>
           )}
-          <div className="flex flex-wrap justify-center gap-2">
-            {suggestions.map(({ id, icon: Icon }) => {
-              const { label, prompt: suggestionPrompt } = messages.suggestions[id];
-
-              return (
-                <Button
-                  key={id}
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full font-normal text-muted-foreground"
-                  disabled={isPending}
-                  onClick={() => handleSuggestion(suggestionPrompt)}
-                >
-                  <Icon />
-                  {label}
-                </Button>
-              );
-            })}
-          </div>
-        </EmptyContent>
-      </Empty>
+        </div>
+        <div className="flex flex-wrap justify-center gap-2" aria-label={messages.home.examples} role="group">
+          {suggestions.map(({ id, icon: Icon }) => {
+            const { label, prompt: suggestionPrompt } = messages.suggestions[id];
+            return (
+              <Button
+                key={id}
+                variant="outline"
+                size="sm"
+                className="rounded-lg bg-transparent font-normal text-muted-foreground pointer-coarse:min-h-11"
+                disabled={pending}
+                onClick={() => {
+                  setPrompt(suggestionPrompt);
+                  setError(undefined);
+                  inputRef.current?.focus();
+                }}
+              >
+                <Icon />
+                {label}
+              </Button>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

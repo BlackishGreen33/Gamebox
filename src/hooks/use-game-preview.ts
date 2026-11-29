@@ -5,9 +5,10 @@ import { z } from "zod";
 const previewSchema = z.object({ url: z.url({ protocol: /^https$/ }) });
 const previewErrorSchema = z.object({ error: z.string() });
 
-export function useGamePreview(gameId: string, revision: number) {
+export function useGamePreview(gameId: string, revision: number, enabled: boolean) {
   return useQuery({
     queryKey: ["game-preview", gameId, revision],
+    enabled,
     queryFn: async ({ signal }) => {
       const requestedAt = Date.now();
       try {
@@ -24,7 +25,10 @@ export function useGamePreview(gameId: string, revision: number) {
       } catch (error) {
         if (signal.aborted) throw error;
 
-        const body = isAxiosError<unknown>(error) ? error.response?.data : undefined;
+        const response = isAxiosError<unknown>(error) ? error.response : undefined;
+        if (response?.status === 409) return null;
+
+        const body = response?.data;
         const message = previewErrorSchema.safeParse(body).data?.error;
         throw new Error(message ?? "Preview is unavailable", { cause: error });
       }

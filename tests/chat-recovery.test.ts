@@ -143,6 +143,24 @@ it("restores an accepted answer past an older completion without repeating the q
   expect(restoreAssistantParts(replay, snapshot.messages[1])).toBe(replay);
 });
 
+it("restores the mode and attachment when a follow-up message reached Trigger before Postgres", async () => {
+  const finished: UIMessage = { id: "a1", role: "assistant", parts: [{ type: "text", text: "Ready" }] };
+  const next: UIMessage = {
+    id: "next",
+    role: "user",
+    parts: [{ type: "text", text: "Use my model" }],
+    metadata: { gameboxMode: "build", gameboxAsset: "assets/hero.glb" },
+  };
+  authorize([prompt, finished], "4");
+  channels([submission(0, prompt), submission(1, next)], [boundary(4, 0, 0)]);
+
+  await expect(restoreGameChat(gameId, "message-next")).resolves.toMatchObject({
+    phase: "queued",
+    received: true,
+    messages: [prompt, finished, next],
+  });
+});
+
 it("replays a finished turn when the output reaches Trigger before the database write", async () => {
   authorize([prompt, question], "4");
   const fetchRecords = channels([submission(0, prompt), submission(1, answer)], [boundary(4, 0, 1), boundary(8, 1, 1)]);

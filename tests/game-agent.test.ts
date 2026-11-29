@@ -1,11 +1,12 @@
 import { setImmediate } from "node:timers/promises";
 
 import { mockChatAgent } from "@trigger.dev/sdk/ai/test";
-import { simulateReadableStream } from "ai";
+import { simulateReadableStream, type UIMessage } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import { getGameSandbox } from "@/libs/daytona/utils";
+import { loadGameMessages, saveGameMessages, saveGameTurn } from "@/libs/games/chat-store";
 import { gameChat } from "@/trigger/chat";
 
 const { provisionSandbox } = vi.hoisted(() => ({ provisionSandbox: vi.fn() }));
@@ -19,7 +20,7 @@ let model: MockLanguageModelV4;
 vi.mock("@/libs/billing/ledger", () => ({ chargeStep: vi.fn(), hasCreditsToBuild: vi.fn() }));
 vi.mock("@/libs/billing/pricing", () => ({ getModelRates: () => undefined, priceStep: vi.fn() }));
 vi.mock("@/libs/games/chat-store", () => ({
-  loadGameMessages: () => [],
+  loadGameMessages: vi.fn(async () => []),
   loadGameOrgId: vi.fn(),
   saveGameMessages: vi.fn(),
   saveGameTurn: vi.fn(),
@@ -46,8 +47,9 @@ vi.mock("@/libs/daytona/utils", () => ({
   })),
 }));
 
+beforeEach(() => vi.clearAllMocks());
+
 it("replies to a greeting without opening a Daytona sandbox", async () => {
-  vi.clearAllMocks();
   model = new MockLanguageModelV4({
     doStream: async () => ({
       stream: simulateReadableStream({
@@ -74,8 +76,104 @@ it("replies to a greeting without opening a Daytona sandbox", async () => {
   }
 });
 
+it("keeps the tool limits and attachment across a planning question and a later build", async () => {
+  const input = {
+    dimension: "controls",
+    question: "How should the player move?",
+    options: [
+      { id: "walk", label: "Walk", description: "Follow the paths on the ground." },
+      { id: "jump", label: "Jump", description: "Hop between platforms." },
+    ],
+  };
+  let firstTurn = true;
+  model = new MockLanguageModelV4({
+    doStream: async () => {
+      const chunks = firstTurn
+        ? [{ type: "tool-call" as const, toolName: "ask_player", toolCallId: "controls", input: JSON.stringify(input) }]
+        : [];
+      firstTurn = false;
+      return {
+        stream: simulateReadableStream({
+          initialDelayInMs: null,
+          chunkDelayInMs: null,
+          chunks: [
+            ...chunks,
+            { type: "finish", finishReason: { unified: chunks.length ? "tool-calls" : "stop", raw: undefined }, usage },
+          ],
+        }),
+      };
+    },
+  });
+
+  const chat = mockChatAgent(gameChat);
+  const metadata = { gameboxMode: "plan", gameboxAsset: "assets/hero.glb" };
+  let transcript: UIMessage[] = [];
+  vi.mocked(loadGameMessages).mockImplementation(async () => structuredClone(transcript));
+  vi.mocked(saveGameTurn).mockImplementation(async ({ messages }) => {
+    transcript = messages;
+  });
+  try {
+    const turn = await chat.sendMessage({
+      id: "u1",
+      role: "user",
+      parts: [{ type: "text", text: "Plan a game with my hero" }],
+      metadata,
+    });
+    expect(turn.chunks).toContainEqual(
+      expect.objectContaining({ type: "tool-input-available", toolCallId: "controls" }),
+    );
+    const stored = vi.mocked(saveGameMessages).mock.lastCall?.[0].messages;
+    expect(stored?.[0].metadata).toEqual(metadata);
+    const question = transcript.at(-1);
+    expect(question?.role).toBe("assistant");
+    if (!question) throw new Error("The agent did not ask a question");
+    await chat.sendMessage({
+      ...question,
+      parts: [
+        {
+          type: "tool-ask_player",
+          state: "output-available",
+          toolCallId: "controls",
+          input,
+          output: { optionId: "walk", label: "Walk" },
+        },
+      ],
+    });
+    await chat.sendMessage({
+      id: "u2",
+      role: "user",
+      parts: [{ type: "text", text: "What do you think?" }],
+      metadata: { gameboxMode: "chat" },
+    });
+    await chat.sendMessage({
+      id: "u3",
+      role: "user",
+      parts: [{ type: "text", text: "Build it" }],
+      metadata: { gameboxMode: "build" },
+    });
+
+    expect(model.doStreamCalls.map(({ tools }) => tools?.map((tool) => tool.name) ?? [])).toEqual([
+      ["ask_player"],
+      ["ask_player"],
+      [],
+      expect.arrayContaining(["write_file", "create_blender_asset", "inspect_blender_asset", "optimize_blender_asset"]),
+    ]);
+    for (const call of model.doStreamCalls) {
+      expect(call.prompt).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ role: "system", content: expect.stringContaining("assets/hero.glb") }),
+        ]),
+      );
+    }
+    expect(getGameSandbox).not.toHaveBeenCalled();
+  } finally {
+    await chat.close();
+    vi.mocked(loadGameMessages).mockResolvedValue([]);
+    vi.mocked(saveGameTurn).mockReset();
+  }
+});
+
 it("keeps both edits to the preview when the model emits them in one step", async () => {
-  vi.clearAllMocks();
   html = '<title>Welcome</title>\n<script src="welcome.js"></script>';
   let firstStep = true;
   model = new MockLanguageModelV4({

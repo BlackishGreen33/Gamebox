@@ -37,12 +37,13 @@
 | 功能         | 说明                                                                                   |
 | ------------ | -------------------------------------------------------------------------------------- |
 | 澄清玩法     | 碰到会影响游戏的设计选择时，Agent 一次只问一个问题。                                   |
-| 制作游戏     | 为每个游戏分配独立的 Daytona 沙箱，生成 HTML、CSS 和 JavaScript。                      |
-| 浏览器试玩   | 在对话旁边打开游戏预览，每轮制作完成后刷新。                                           |
+| 制作游戏     | Agent 需要读取或修改游戏文件时，才创建独立的 Daytona 沙箱。                           |
+| 3D 资产      | 上传 Blender 导出的 GLB 或 glTF，也可让 Agent 用 Blender 生成低多边形模型，或直接用 Three.js 搭建场景。 |
+| 浏览器试玩   | 桌面端可收起或拖动游戏预览，手机端可在聊天与预览之间切换。                               |
 | 迭代修改     | Agent 读取已有文件，再按新要求修改。                                                   |
-| 对话记录     | 按游戏保存消息和流游标，刷新后可以接着看进度。                                         |
+| 对话记录     | 侧栏按标题搜索对话（`Cmd/Ctrl+K`）。支持复制消息和代码、重用提示词、导出 Markdown。      |
 | 工作区和额度 | 游戏与可选的模型额度按当前 Clerk 组织管理。                                            |
-| 界面语言     | 登录页、注册页和工作区可切换 English、简体中文、繁體中文。语言选择保存在当前浏览器中。 |
+| 设置         | 从侧栏进入设置，管理语言、主题、默认对话模式、账号和组织。                               |
 
 ## 技术栈
 
@@ -52,7 +53,7 @@
 | Web             | Next.js 16 App Router、Turbopack、React Compiler、TypeScript   |
 | 界面            | Tailwind CSS v4、shadcn/ui                                     |
 | 预览 API 和请求 | Hono 路由、Zod 校验、Axios、TanStack Query                     |
-| 客户端状态      | Jotai 管理新建游戏的输入内容                                   |
+| 客户端偏好      | Jotai、next-themes                                            |
 | Agent 和试玩    | Trigger.dev、AI SDK、兼容 OpenAI 的模型服务、Daytona、three.js |
 | 数据和身份      | Neon Postgres、Drizzle ORM、Clerk Organizations                |
 | 监控和测试      | Sentry、Vitest、Playwright                                     |
@@ -81,7 +82,7 @@ pnpm exec trigger login
 pnpm dev:all
 ```
 
-这条命令同时启动 Next.js 和 Trigger.dev 开发 Worker。按 `Ctrl+C` 可一起停止。打开 [本地 Gamebox](http://localhost:3000)，登录后选择或创建一个组织，再描述想做的游戏。
+这条命令同时启动 Next.js 和 Trigger.dev 开发 Worker。按 `Ctrl+C` 可一起停止。打开 [本地 Gamebox](http://localhost:3000)，登录后进入设置，选择或创建一个组织，再开始对话。
 
 ## 环境变量
 
@@ -97,6 +98,14 @@ Web 应用和开发 Worker 都读取 `.env.local`。[.env.example](./.env.exampl
 
 `OPENAI_BASE_URL` 填 API 前缀，例如 `https://api.openai.com/v1`。Gamebox 会拼接 `/chat/completions`。游戏 Agent 和自动生成标题都使用 `OPENAI_MODEL`。更新模型配置后，重启 Web 和开发 Worker。
 
+要启用 Blender 工具，可以用仓库的 Dockerfile 创建 Daytona 容器快照。
+
+```bash
+daytona-v0 snapshot create gamebox-blender --sandbox-class container --cpu 2 --memory 4 --disk 8 --dockerfile docker/daytona-blender/Dockerfile
+```
+
+快照启用后，在 Web 和 Worker 设置 `DAYTONA_BLENDER_SNAPSHOT=gamebox-blender`。新沙箱会使用这个快照，已有沙箱需要能运行 `blender` 才能使用工具。[Daytona 快照文档](https://www.daytona.io/docs/en/snapshots/)
+
 Sentry 是可选服务。在 Sentry 项目的 **Client Keys (DSN)** 页面获取 DSN，填入 `NEXT_PUBLIC_SENTRY_DSN` 和 `SENTRY_DSN`。前者用于浏览器，后者用于服务端和 Worker。本地可将 `NEXT_PUBLIC_SENTRY_ENVIRONMENT` 和 `SENTRY_ENVIRONMENT` 设为 `development`。构建或部署时若要上传 source maps，再配置 `SENTRY_ORG`、`SENTRY_PROJECT` 和 `SENTRY_AUTH_TOKEN`。[Sentry 配置指南](https://docs.sentry.io/platforms/javascript/guides/nextjs/sourcemaps/)
 
 模型费用由所配置的服务商结算。如需在 Gamebox 内按用量扣减额度，在 Web 和 Worker 都填写 `MODEL_INPUT_USD_PER_MILLION`、`MODEL_OUTPUT_USD_PER_MILLION`，两项至少有一项大于零。输入费率覆盖服务商统计的全部输入 token，含缓存命中。每个组织有 1 美元初始额度。开通付费额度需要配置 Clerk 组织计费方案，账本每个付费月增加 10 美元额度。
@@ -107,7 +116,11 @@ Gamebox 在 [Worker](./src/trigger/chat.ts) 和[游戏模块](./src/libs/games/)
 
 每个游戏有独立的对话和记忆。Worker 每轮从 Postgres 读取该游戏的消息，并保存新消息和流游标。重新打开游戏时，可以接着看进度或继续修改。Agent 也会读取当前的游戏文件，了解上一次做到哪里。
 
-Agent 可以向玩家确认玩法，还能在当前游戏的沙箱里列出、读取、写入、替换或删除文件。
+输入框可以选择自动、问答、计划或制作模式。问答模式直接回复文字。计划模式可以向玩家确认玩法。制作模式允许 Agent 使用文件与 Blender 工具。首次操作游戏文件或上传模型时，Gamebox 会创建 Daytona 沙箱。
+
+在输入框附加 4 MB 以内的 GLB 或内嵌资源的 glTF 2.0，即可把 Blender 导出的模型交给 Agent。`create_blender_asset` 用 Blender 生成低模。`optimize_blender_asset` 为上传的静态不透明模型重新展开 UV、对齐底部中心并烘焙光照，另外导出带 WebP 贴图的 Draco GLB。动画和骨架用原始导出文件载入。`inspect_blender_asset` 检查主角的网格、UV 和原点。这些工具在游戏沙箱内调用 Blender。
+
+Three.js 也可以直接用代码生成场景，或加载 Draco、Meshopt、WebP 和 KTX2 资产。Agent 对共享几何体和材质的重复静态物件使用 `InstancedMesh`。使用新版引擎的游戏在预览中会提示单帧超过 10 万个三角面。
 
 Worker 启动时加载[浏览器游戏制作 Skill](./skills/build-browser-game/SKILL.md)，让模型按其中的流程确认玩法、修改文件，再简短说明改了什么和怎么玩。
 

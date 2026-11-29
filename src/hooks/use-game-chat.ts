@@ -4,7 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import * as Sentry from "@sentry/nextjs";
 import type { ChatTransportEvent } from "@trigger.dev/sdk/chat";
 import { useTriggerChatTransport } from "@trigger.dev/sdk/chat/react";
-import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
+import { type ChatTransport, getToolName, isToolUIPart, type UIMessage, type UIMessageChunk } from "ai";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { mintGameChatAccessToken, restoreGameChat, startGameChatSession } from "@/libs/games/chat-actions";
@@ -15,6 +15,7 @@ import {
   readChatInput,
   restoreAssistantParts,
 } from "@/libs/games/chat-delivery";
+import type { GameChatOptions } from "@/libs/games/chat-options";
 import { describeError } from "@/libs/observability";
 import type { gameChat } from "@/trigger/chat";
 
@@ -42,7 +43,7 @@ export function useGameChat({
   gameId: string;
   initialMessages: UIMessage[];
   outOfCredits: boolean;
-  onTurnComplete: () => void;
+  onTurnComplete: (previewChanged: boolean) => void;
 }) {
   const [phase, setPhase] = useState<ChatPhase>("checking");
   const [allowOpeningTurn] = useState(!outOfCredits);
@@ -131,10 +132,10 @@ export function useGameChat({
         return delivery.current.confirmed ? "connectionLost" : "sendUnconfirmed";
       });
     },
-    onFinish: ({ isAbort, isError }) => {
+    onFinish: ({ isAbort, isError, message }) => {
       if (isAbort || stopping.current) return;
       if (isError) {
-        if (delivery.current.agentFailed) onTurnComplete();
+        if (delivery.current.agentFailed) onTurnComplete(true);
         return;
       }
       if (!delivery.current.completed) {
@@ -146,7 +147,24 @@ export function useGameChat({
         if (current === "sessionClosed") return current;
         return unsent.current ? "sendUnconfirmed" : "idle";
       });
-      onTurnComplete();
+      onTurnComplete(
+        message.parts.some((part) => {
+          if (!isToolUIPart(part) || part.state !== "output-available") return false;
+          switch (getToolName(part)) {
+            case "write_file":
+            case "replace_text":
+            case "delete_file":
+              return true;
+            case "create_blender_asset":
+            case "optimize_blender_asset": {
+              const { output } = part;
+              return Boolean(output && typeof output === "object" && "status" in output && output.status === "ready");
+            }
+            default:
+              return false;
+          }
+        }),
+      );
     },
   });
 
@@ -244,7 +262,7 @@ export function useGameChat({
       if (!sent && current === "connectionLost") return current;
       return sent ? "stopped" : "stopFailed";
     });
-    if (sent || delivery.current.completed) onTurnComplete();
+    if (sent || delivery.current.completed) onTurnComplete(true);
   }
 
   async function answerQuestion(toolCallId: string, option: { id: string; label: string }) {
@@ -261,9 +279,9 @@ export function useGameChat({
     }
   }
 
-  function submitMessage(text: string) {
+  function submitMessage(text: string, metadata: GameChatOptions) {
     keepReplayedParts();
-    return sendMessage({ text });
+    return sendMessage({ text, metadata });
   }
 
   const streaming = status === "submitted" || status === "streaming";

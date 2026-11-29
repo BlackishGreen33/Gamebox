@@ -1,17 +1,27 @@
 "use client";
 
 import { type DynamicToolUIPart, getToolName, isToolUIPart, type ToolUIPart, type UIMessage } from "ai";
-import { CheckIcon, CircleAlertIcon, CircleQuestionMarkIcon, Clock3Icon } from "lucide-react";
+import {
+  BoxIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  CircleQuestionMarkIcon,
+  Clock3Icon,
+  DownloadIcon,
+  SquarePenIcon,
+} from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { useRef, useState } from "react";
 
 import { ChatComposer } from "@/components/chat-composer";
+import { ChatMarkdown, CopyChatText } from "@/components/chat-markdown";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
-import { Message, MessageAvatar, MessageContent } from "@/components/ui/message";
+import { Message, MessageAvatar, MessageContent, MessageFooter } from "@/components/ui/message";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -33,26 +43,32 @@ import {
 } from "@/components/ui/questionnaire";
 import { Spinner } from "@/components/ui/spinner";
 import { useGameChat } from "@/hooks/use-game-chat";
+import { uploadGameAsset } from "@/libs/games/actions";
 import { ASK_PLAYER } from "@/libs/games/chat-delivery";
+import { type GameMode, readGameChatOptions } from "@/libs/games/chat-options";
 import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
 
 export function ChatThread({
   gameId,
+  title,
   credits,
   initialMessages,
-  modelId,
   onTurnComplete,
 }: {
   gameId: string;
+  title: string;
   credits: bigint | null;
   initialMessages: UIMessage[];
-  modelId?: string;
-  onTurnComplete: () => void;
+  onTurnComplete: (previewChanged: boolean) => void;
 }) {
   const { messages: copy } = useI18n();
   const { chat } = copy;
   const [prompt, setPrompt] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [assetError, setAssetError] = useState<
+    "invalidAsset" | "assetTooLarge" | "assetTooComplex" | "assetUploadFailed"
+  >();
 
   const outOfCredits = credits !== null && credits <= 0n;
   const { messages, submitMessage, answerQuestion, phase, busy, canStop, reconnect, stopGeneration } = useGameChat({
@@ -74,9 +90,53 @@ export function ChatThread({
   const status = phase === "idle" ? (pendingQuestion ? chat.waitingForAnswer : "") : chat[phase];
   const inBackground = phase === "waitingForWorker" || phase === "queued" || phase === "generating";
 
-  function handleSubmit(value: string) {
-    void submitMessage(value);
+  const composerDisabled = busy || pendingQuestion || outOfCredits || needsReconnect || phase === "sessionClosed";
+
+  async function handleSubmit(value: string, mode: GameMode, attachment?: FormData) {
+    setAssetError(undefined);
+    let assetPath: string | undefined;
+    if (attachment) {
+      try {
+        const upload = await uploadGameAsset(gameId, attachment);
+        if (upload.error) {
+          setAssetError(upload.error);
+          return false;
+        }
+        assetPath = upload.path;
+      } catch (error) {
+        unstable_rethrow(error);
+        setAssetError("assetUploadFailed");
+        return false;
+      }
+    }
+    void submitMessage(value, { gameboxMode: mode, gameboxAsset: assetPath });
     setPrompt("");
+    return true;
+  }
+
+  function downloadConversation() {
+    const transcript = messages.flatMap((message) => {
+      const text = messageText(message);
+      const asset = readGameChatOptions(message.metadata)?.gameboxAsset;
+      const answer = message.parts.flatMap((part) => {
+        if (!isToolUIPart(part) || getToolName(part) !== ASK_PLAYER || part.state !== "output-available") return [];
+        const question = askPlayerInput(part.input)?.question;
+        const choice = askPlayerAnswer(part.output);
+        return question && choice ? [`> ${question}\n>\n> ${choice}`] : [];
+      });
+      const body = [text, asset && `\`${asset}\``, ...answer].filter(Boolean).join("\n\n");
+      if (!body) return [];
+      const role = message.role === "user" ? chat.you : "Gamebox";
+      return [`## ${role}\n\n${body}`];
+    });
+    const url = URL.createObjectURL(
+      new Blob([[`# ${title}`, ...transcript].join("\n\n") + "\n"], { type: "text/markdown;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${title.replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "") || "gamebox"}.md`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (
@@ -85,67 +145,109 @@ export function ChatThread({
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
             <MessageScrollerContent className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
-              {messages.map((message) => (
-                <MessageScrollerItem key={message.id} messageId={message.id}>
-                  <Message align={message.role === "user" ? "end" : "start"}>
-                    {message.role === "assistant" && (
-                      <MessageAvatar className="size-8 self-start rounded-lg bg-transparent">
-                        <Image src="/logo.svg" alt="Gamebox" width={32} height={32} className="size-8" />
-                      </MessageAvatar>
-                    )}
-                    <MessageContent>
-                      <Bubble
-                        variant={message.role === "user" ? "secondary" : "ghost"}
-                        align={message.role === "user" ? "end" : "start"}
-                      >
-                        {/* A turn arrives as alternating text and tool parts,
+              {messages.map((message) => {
+                const text = messageText(message);
+                const asset = readGameChatOptions(message.metadata)?.gameboxAsset?.split("/").at(-1);
+                const showActions = text && !(message.role === "assistant" && message.id === lastMessage?.id && busy);
+                return (
+                  <MessageScrollerItem key={message.id} messageId={message.id}>
+                    <Message align={message.role === "user" ? "end" : "start"}>
+                      {message.role === "assistant" && (
+                        <MessageAvatar className="size-7 self-start rounded-md bg-transparent">
+                          <Image src="/logo.svg" alt="Gamebox" width={28} height={28} className="size-7" />
+                        </MessageAvatar>
+                      )}
+                      <MessageContent>
+                        <Bubble
+                          className={message.role === "user" ? "max-w-[90%]" : "w-full"}
+                          variant={message.role === "user" ? "secondary" : "ghost"}
+                          align={message.role === "user" ? "end" : "start"}
+                        >
+                          {/* A turn arrives as alternating text and tool parts,
                             one per step, so they stack rather than run together
                             on one line. */}
-                        <BubbleContent className="flex flex-col items-start gap-2">
-                          {message.parts.map((part, index) => {
-                            if (part.type === "text") {
-                              return <span key={index}>{part.text}</span>;
-                            }
+                          <BubbleContent className="flex flex-col items-start gap-2">
+                            {asset && (
+                              <span className="flex max-w-full items-center gap-1.5 text-xs" title={asset}>
+                                <BoxIcon className="size-3.5 shrink-0" aria-hidden />
+                                <span className="truncate">{asset.replace(/-[a-f0-9]{20}\.(?=glb$|gltf$)/, ".")}</span>
+                              </span>
+                            )}
+                            {message.parts.map((part, index) => {
+                              if (part.type === "text") {
+                                return message.role === "assistant" ? (
+                                  <ChatMarkdown key={index} text={part.text} />
+                                ) : (
+                                  <span className="whitespace-pre-wrap" key={index}>
+                                    {part.text}
+                                  </span>
+                                );
+                              }
 
-                            // The one tool the player answers rather than
-                            // the sandbox: it gets a question card, not a
-                            // line in the log.
-                            if (isToolUIPart(part) && getToolName(part) === ASK_PLAYER) {
-                              return (
-                                <AskPlayerCard
-                                  key={part.toolCallId}
-                                  part={part}
-                                  active={message.id === lastMessage?.id && busy}
-                                  onAnswer={
-                                    canAnswer && message.id === lastMessage?.id
-                                      ? (option) => void answerQuestion(part.toolCallId, option)
-                                      : undefined
-                                  }
-                                />
-                              );
-                            }
+                              // The one tool the player answers rather than
+                              // the sandbox: it gets a question card, not a
+                              // line in the log.
+                              if (isToolUIPart(part) && getToolName(part) === ASK_PLAYER) {
+                                return (
+                                  <AskPlayerCard
+                                    key={part.toolCallId}
+                                    part={part}
+                                    active={message.id === lastMessage?.id && busy}
+                                    onAnswer={
+                                      canAnswer && message.id === lastMessage?.id
+                                        ? (option) => void answerQuestion(part.toolCallId, option)
+                                        : undefined
+                                    }
+                                  />
+                                );
+                              }
 
-                            // Covers both halves of a call: the part starts as
-                            // the tool call and becomes the result in place, so
-                            // one marker tracks it from start to finish.
-                            if (isToolUIPart(part)) {
-                              return (
-                                <ToolCallMarker
-                                  key={part.toolCallId}
-                                  part={part}
-                                  active={message.id === lastMessage?.id && busy}
-                                />
-                              );
-                            }
+                              // Covers both halves of a call: the part starts as
+                              // the tool call and becomes the result in place, so
+                              // one marker tracks it from start to finish.
+                              if (isToolUIPart(part)) {
+                                return (
+                                  <ToolCallMarker
+                                    key={part.toolCallId}
+                                    part={part}
+                                    active={message.id === lastMessage?.id && busy}
+                                  />
+                                );
+                              }
 
-                            return null;
-                          })}
-                        </BubbleContent>
-                      </Bubble>
-                    </MessageContent>
-                  </Message>
-                </MessageScrollerItem>
-              ))}
+                              return null;
+                            })}
+                          </BubbleContent>
+                        </Bubble>
+                        {showActions && (
+                          <MessageFooter className="gap-1 px-0">
+                            <CopyChatText text={text} />
+                            {message.role === "user" && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={composerDisabled}
+                                aria-label={chat.reusePrompt}
+                                title={chat.reusePrompt}
+                                className="text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                                onClick={() => {
+                                  setPrompt((current) =>
+                                    current.trim() && current !== text ? `${current.trimEnd()}\n\n${text}` : text,
+                                  );
+                                  inputRef.current?.focus();
+                                }}
+                              >
+                                <SquarePenIcon />
+                              </Button>
+                            )}
+                          </MessageFooter>
+                        )}
+                      </MessageContent>
+                    </Message>
+                  </MessageScrollerItem>
+                );
+              })}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton aria-label={chat.scrollToEnd} />
@@ -202,18 +304,42 @@ export function ChatThread({
           </div>
         )}
         <ChatComposer
+          initialMode={
+            readGameChatOptions(initialMessages.findLast(({ role }) => role === "user")?.metadata)?.gameboxMode
+          }
+          inputRef={inputRef}
           value={prompt}
           onValueChange={setPrompt}
           onSubmit={handleSubmit}
           onStop={() => void stopGeneration()}
-          modelId={modelId}
           streaming={canStop}
-          disabled={busy || pendingQuestion || outOfCredits || needsReconnect || phase === "sessionClosed"}
+          disabled={composerDisabled}
           placeholder={outOfCredits ? chat.outOfCredits : pendingQuestion ? chat.answerAbove : chat.prompt}
         />
+        {assetError && (
+          <p role="alert" className="text-sm text-destructive">
+            {copy.composer[assetError]}
+          </p>
+        )}
+        {messages.some((message) => message.role === "user") && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 self-end px-1.5 text-xs text-muted-foreground pointer-coarse:min-h-11"
+            onClick={downloadConversation}
+          >
+            <DownloadIcon />
+            {chat.export}
+          </Button>
+        )}
       </div>
     </div>
   );
+}
+
+function messageText(message: UIMessage) {
+  return message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
 }
 
 /** One line per tool call: what the agent is doing to the game, and how it went. */
@@ -224,20 +350,24 @@ function ToolCallMarker({ part, active = false }: { part: ToolUIPart | DynamicTo
   const toolName = getToolName(part);
   const verbs = Object.entries(chat.tools).find(([name]) => name === toolName)?.[1] ?? chat.working;
   const target = toolCallTarget(part.input);
+  const result = part.state === "output-available" ? part.output : undefined;
+  const assetStatus = result && typeof result === "object" && "status" in result ? result.status : undefined;
+  const failed =
+    status === "failed" || assetStatus === "failed" || assetStatus === "needs_changes" || assetStatus === "unavailable";
   const running = status === "active" && active;
 
   return (
     <Marker
-      className={cn("w-fit max-w-full text-xs", status === "failed" && "text-destructive")}
+      className={cn("w-fit max-w-full text-xs", failed && "text-destructive")}
       title={part.state === "output-error" ? part.errorText : undefined}
     >
       <MarkerIcon>
-        {running ? <Spinner aria-hidden="true" /> : status === "done" ? <CheckIcon /> : <CircleAlertIcon />}
+        {running ? <Spinner aria-hidden="true" /> : status === "done" && !failed ? <CheckIcon /> : <CircleAlertIcon />}
       </MarkerIcon>
       <MarkerContent>
-        {status === "active" ? verbs.active : verbs.done}
+        {status === "done" && !failed ? verbs.done : verbs.active}
         {target && <span className="ml-1 text-foreground">{target}</span>}
-        {status === "failed" && ` (${chat.toolFailed})`}
+        {failed && ` (${chat.toolFailed})`}
         {status === "active" && !running && ` (${chat.toolInterrupted})`}
       </MarkerContent>
     </Marker>
@@ -369,7 +499,7 @@ function AskPlayerCard({
             <QuestionnaireError>{chat.chooseAnswer}</QuestionnaireError>
           </QuestionnaireItem>
           <QuestionnaireActions>
-            <QuestionnaireSubmit size="sm">{chat.buildThis}</QuestionnaireSubmit>
+            <QuestionnaireSubmit size="sm">{chat.submitAnswer}</QuestionnaireSubmit>
           </QuestionnaireActions>
         </Questionnaire>
       ) : (

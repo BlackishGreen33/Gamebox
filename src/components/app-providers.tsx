@@ -21,6 +21,8 @@ export function AppProviders({ children, initialLocale }: { children: ReactNode;
   const [locale, updateLocale] = useState(initialLocale);
   const pathname = usePathname();
   const messages = translations[locale];
+  const pageTitle =
+    pathname === "/settings" ? messages.settings.title : pathname === "/billing" ? messages.billing.title : undefined;
 
   function setLocale(nextLocale: Locale) {
     updateLocale(nextLocale);
@@ -31,7 +33,7 @@ export function AppProviders({ children, initialLocale }: { children: ReactNode;
 
   return (
     <I18nContext.Provider value={{ locale, messages, setLocale }}>
-      <title>{pathname === "/billing" ? `${messages.billing.title} | Gamebox` : messages.metadata.title}</title>
+      <title>{pageTitle ? `${pageTitle} | Gamebox` : messages.metadata.title}</title>
       <ClerkProvider appearance={clerkAppearance} localization={clerkLocalization[locale]}>
         <ThemeProvider>
           <Provider>

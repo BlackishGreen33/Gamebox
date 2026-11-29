@@ -2,13 +2,14 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { isAxiosError } from "axios";
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon, Gamepad2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useGamePreview } from "@/hooks/use-game-preview";
+import { MAX_GAME_TRIANGLES } from "@/libs/games/chat-options";
 import { useI18n } from "@/libs/i18n/context";
 
 const HEALTH_POLL_MS = 1000;
@@ -16,6 +17,7 @@ const FIRST_REPLY_TIMEOUT_MS = 12_000;
 
 const frameStatus = z.object({
   type: z.literal("game-status"),
+  peakTriangles: z.int().nonnegative().optional(),
   error: z
     .object({
       message: z.string(),
@@ -35,27 +37,26 @@ const frameStatus = z.object({
  * would hold the whole chat behind it. So the panel mounts first and asks for
  * the url itself.
  *
- * `revision` is bumped by whoever owns the thread every time a turn finishes,
- * and every value of it — including the first — is one load of the game. That
- * is the whole reload: the agent's edits land in the sandbox during the turn,
- * so the build to show is whatever is on disk when the turn ends.
+ * When a turn finishes, `revision` advances so the preview can show any files
+ * the agent edited. A conversation can also finish a turn without game files.
  *
  * Mounted under a `key` of the game id, so switching games remounts this with
  * fresh state instead of showing the previous game while the new url loads.
  */
-export function ChatPreview({ gameId, revision }: { gameId: string; revision: number }) {
-  const { messages } = useI18n();
+export function ChatPreview({ gameId, revision, enabled }: { gameId: string; revision: number; enabled: boolean }) {
+  const { locale, messages } = useI18n();
   const { preview } = messages;
-  const { data, error, isFetching, refetch } = useGamePreview(gameId, revision);
+  const { data, error, isFetching, refetch } = useGamePreview(gameId, revision, enabled);
   const [lastPreview, setLastPreview] = useState<typeof data>();
   if (data && data !== lastPreview) {
     setLastPreview(data);
   }
-  const ready = data ?? lastPreview;
+  const ready = data === undefined ? lastPreview : data;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [reload, setReload] = useState(0);
   const frameKey = ready ? `${ready.key}:${reload}` : undefined;
   const [health, setHealth] = useState<{ key: string; status: "ready" | "timedOut" | "crashed" }>();
+  const [budget, setBudget] = useState<{ key: string; triangles: number }>();
 
   useEffect(() => {
     if (!error) return;
@@ -75,6 +76,7 @@ export function ChatPreview({ gameId, revision }: { gameId: string; revision: nu
     const { origin, hostname } = new URL(ready.url);
     const key = frameKey;
     let responded = false;
+    let peakTriangles = MAX_GAME_TRIANGLES;
     const timeout = window.setTimeout(() => setHealth({ key, status: "timedOut" }), FIRST_REPLY_TIMEOUT_MS);
     const ping = () => frame.contentWindow?.postMessage({ type: "game-ping" }, origin);
 
@@ -87,6 +89,10 @@ export function ChatPreview({ gameId, revision }: { gameId: string; revision: nu
         responded = true;
         clearTimeout(timeout);
         setHealth({ key, status: "ready" });
+      }
+      if (result.data.peakTriangles !== undefined && result.data.peakTriangles > peakTriangles) {
+        peakTriangles = result.data.peakTriangles;
+        setBudget({ key, triangles: peakTriangles });
       }
       const frameError = result.data.error;
       if (!frameError) return;
@@ -128,9 +134,9 @@ export function ChatPreview({ gameId, revision }: { gameId: string; revision: nu
 
   const frameHealth = health?.key === frameKey ? health?.status : undefined;
   const httpStatus = isAxiosError(error?.cause) ? error.cause.response?.status : undefined;
-  const requestError =
-    httpStatus === 404 ? preview.notFound : httpStatus === 409 ? preview.notReady : preview.unavailable;
-  const loading = isFetching || (!error && !frameHealth);
+  const requestError = httpStatus === 404 ? preview.notFound : preview.unavailable;
+  const loading = isFetching || Boolean(ready && !error && !frameHealth);
+  const overBudget = budget?.key === frameKey && budget !== undefined && frameHealth === "ready";
   const status = loading
     ? health
       ? preview.updating
@@ -141,15 +147,25 @@ export function ChatPreview({ gameId, revision }: { gameId: string; revision: nu
         ? preview.loadTimeout
         : frameHealth === "crashed"
           ? preview.runtimeError
-          : undefined;
-  const canRetry = Boolean(status) && !loading && httpStatus !== 404;
+          : overBudget
+            ? preview.triangleBudget
+                .replace("{count}", budget.triangles.toLocaleString(locale))
+                .replace("{limit}", MAX_GAME_TRIANGLES.toLocaleString(locale))
+            : undefined;
+  const canRetry = Boolean(status) && !loading && !overBudget && httpStatus !== 404;
   const waitingForFrame = !loading && !error && frameHealth === "timedOut";
 
   return (
     <div className="relative h-full min-h-0 bg-muted/25">
       <p role="status" className="sr-only">
-        {status}
+        {loading ? undefined : status}
       </p>
+      {!ready && !status && (
+        <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm">
+          <Gamepad2Icon className="size-5 text-muted-foreground" aria-hidden />
+          <p className="text-muted-foreground">{preview.notReady}</p>
+        </div>
+      )}
       {ready && (
         <iframe
           key={frameKey}

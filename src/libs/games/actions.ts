@@ -1,5 +1,7 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
+
 import { auth } from "@clerk/nextjs/server";
 import * as Sentry from "@sentry/nextjs";
 import { generateText } from "ai";
@@ -7,9 +9,11 @@ import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { deleteGameSandboxes } from "@/libs/daytona/utils";
+import { deleteGameSandboxes, discardUnlinkedSandbox, getGameSandbox, seedGameSandbox } from "@/libs/daytona/utils";
 import { db, games } from "@/libs/db";
+import { GameAssetError, readGameAsset, saveGameAsset } from "@/libs/games/assets";
 import { authorizeGame } from "@/libs/games/authorize";
+import { readGameChatOptions } from "@/libs/games/chat-options";
 import { endGameChatSession } from "@/libs/games/chat-session";
 import { generateMessageId } from "@/libs/games/messages";
 import { getGameModel, getGameModelId } from "@/libs/games/models";
@@ -78,7 +82,7 @@ async function generateTitle(prompt: string) {
  * Server Actions are reachable by direct POST, so the org is resolved from the
  * session here rather than trusted from the caller.
  */
-export async function createGame(prompt: string) {
+export async function createGame(prompt: string, mode = "auto", attachment?: FormData) {
   const startedAt = performance.now();
   const { userId, orgId } = await auth();
 
@@ -113,29 +117,65 @@ export async function createGame(prompt: string) {
     return;
   }
 
-  const [game] = await db
-    .insert(games)
-    .values({
+  const id = randomUUID();
+  const { gameboxMode } = readGameChatOptions({ gameboxMode: mode }) ?? {};
+  if (attachment !== undefined && !(attachment instanceof FormData)) return "invalidAsset" as const;
+  const file = attachment?.get("asset");
+  if (attachment && !(file instanceof File)) return "invalidAsset" as const;
+  let gameboxAsset: string | undefined;
+  let gameSandbox: Awaited<ReturnType<typeof seedGameSandbox>> | undefined;
+  if (file instanceof File) {
+    try {
+      const asset = await readGameAsset(file);
+      const sandbox = await seedGameSandbox(id);
+      try {
+        await saveGameAsset(sandbox, asset);
+      } catch (error) {
+        await discardUnlinkedSandbox(sandbox);
+        throw error;
+      }
+      gameSandbox = sandbox;
+      gameboxAsset = asset.path;
+    } catch (error) {
+      if (error instanceof GameAssetError) return error.reason;
+      Sentry.captureException(error);
+      return "assetUploadFailed" as const;
+    }
+  }
+
+  const title = gameboxMode === "chat" || gameboxMode === "plan" ? trimmedPrompt : await generateTitle(trimmedPrompt);
+  try {
+    await db.insert(games).values({
+      id,
       orgId,
-      title: truncateTitle(await generateTitle(trimmedPrompt)),
+      sandboxId: gameSandbox?.id,
+      title: truncateTitle(title),
       messages: [
         {
           id: generateMessageId(),
           role: "user",
           parts: [{ type: "text", text: trimmedPrompt }],
+          metadata: { gameboxMode, gameboxAsset },
         },
       ],
-    })
-    .returning({ id: games.id });
+    });
+  } catch (error) {
+    // Keep a seeded sandbox if the insert committed before the connection failed.
+    if (gameSandbox) {
+      const [saved] = await db.select({ sandboxId: games.sandboxId }).from(games).where(eq(games.id, id)).limit(1);
+      if (saved?.sandboxId !== gameSandbox.id) await discardUnlinkedSandbox(gameSandbox);
+    }
+    throw error;
+  }
 
   // The funnel's first step, and the one every other signal here hangs off. The
   // prompt itself is not logged — only its length: prompts are kept out of
   // Sentry deliberately (see `httpBodies: []` in the SDK configs), and the
   // length is what answers the question a log can answer anyway, which is
   // whether people are typing a sentence or a design document.
-  Sentry.logger.info(Sentry.logger.fmt`Created game ${game.id}`, {
+  Sentry.logger.info(Sentry.logger.fmt`Created game ${id}`, {
     "app.action": "createGame",
-    "game.id": game.id,
+    "game.id": id,
     "user.id": userId ?? "unknown",
     "organization.id": orgId,
     "prompt.length": trimmedPrompt.length,
@@ -148,7 +188,25 @@ export async function createGame(prompt: string) {
   // has — the new game is missing from it.
   refresh();
 
-  redirect(`/games/${game.id}`);
+  redirect(`/games/${id}`);
+}
+
+export async function uploadGameAsset(gameId: string, form: FormData) {
+  await authorizeGame(gameId, "uploadGameAsset");
+  if (!(form instanceof FormData)) return { error: "invalidAsset" } as const;
+  const file = form.get("asset");
+  if (!(file instanceof File)) return { error: "invalidAsset" } as const;
+
+  try {
+    const asset = await readGameAsset(file);
+    const { sandbox } = await getGameSandbox(gameId);
+    await saveGameAsset(sandbox, asset);
+    return { path: asset.path } as const;
+  } catch (error) {
+    if (error instanceof GameAssetError) return { error: error.reason } as const;
+    Sentry.captureException(error);
+    return { error: "assetUploadFailed" } as const;
+  }
 }
 
 /**

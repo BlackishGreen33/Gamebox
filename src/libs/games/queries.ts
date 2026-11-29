@@ -9,7 +9,7 @@ import { db, type Game, games } from "@/libs/db";
 /**
  * Games belonging to the caller's active organization, newest first.
  */
-export async function listGames(): Promise<Game[]> {
+export async function listGames(): Promise<Pick<Game, "id" | "title">[]> {
   const { orgId } = await auth();
 
   // Every game is owned by an org, so without an active one there is nothing
@@ -18,7 +18,11 @@ export async function listGames(): Promise<Game[]> {
     return [];
   }
 
-  return db.select().from(games).where(eq(games.orgId, orgId)).orderBy(desc(games.createdAt));
+  return db
+    .select({ id: games.id, title: games.title })
+    .from(games)
+    .where(eq(games.orgId, orgId))
+    .orderBy(desc(games.createdAt));
 }
 
 // Postgres rejects a malformed uuid with an error rather than an empty result,

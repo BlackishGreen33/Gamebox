@@ -3,8 +3,13 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  experimental: { serverActions: { bodySizeLimit: "4.25mb" } },
   reactCompiler: true,
   serverExternalPackages: ["@daytona/sdk"],
+  outputFileTracingIncludes: {
+    "/": ["./src/libs/games/runtime/**/*"],
+    "/games/*": ["./src/libs/games/runtime/**/*"],
+  },
 };
 
 export default withSentryConfig(nextConfig, {

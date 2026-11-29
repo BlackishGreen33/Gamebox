@@ -1,21 +1,14 @@
 "use client";
 
-import { OrganizationSwitcher, UserButton } from "@clerk/nextjs";
-import { CoinsIcon, MessageSquareIcon, SquarePenIcon } from "lucide-react";
+import { CoinsIcon, MessageSquareIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { GameMenu } from "@/components/game-menu";
-import { Empty, EmptyDescription } from "@/components/ui/empty";
-import {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Sidebar,
   SidebarContent,
@@ -49,141 +42,175 @@ export function AppSidebar({
   credits,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
-  games: Game[];
+  games: Pick<Game, "id" | "title">[];
   credits: bigint | null;
 }) {
   const pathname = usePathname();
-  const { setOpenMobile } = useSidebar();
+  const router = useRouter();
+  const { isMobile, setOpenMobile } = useSidebar();
   const { locale, messages } = useI18n();
   const { sidebar } = messages;
+  const [searchOpen, setSearchOpen] = useState(false);
   const closeMobile = () => setOpenMobile(false);
 
+  useEffect(() => {
+    function handleSearch(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.key.toLowerCase() !== "k") return;
+      if (!event.metaKey && !event.ctrlKey) return;
+      event.preventDefault();
+      setSearchOpen((open) => !open);
+    }
+
+    window.addEventListener("keydown", handleSearch);
+    return () => window.removeEventListener("keydown", handleSearch);
+  }, []);
+
   return (
-    <Sidebar collapsible="icon" mobileTitle={sidebar.title} mobileDescription={sidebar.description} {...props}>
-      <SidebarHeader className="flex-row items-center justify-between group-data-[collapsible=icon]:justify-center">
-        <Link href="/" className="flex items-center gap-2 group-data-[collapsible=icon]:hidden">
-          <Image src="/logo.svg" alt="" width={20} height={20} className="size-5" />
-          <span className="font-logo text-base">Gamebox</span>
-        </Link>
-        <SidebarTrigger aria-label={sidebar.toggle} />
-      </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={pathname === "/"} render={<Link href="/" onNavigate={closeMobile} />}>
-                <SquarePenIcon />
-                <span>{sidebar.newGame}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroup>
-        <SidebarGroup>
-          <SidebarGroupLabel>{sidebar.recents}</SidebarGroupLabel>
-          <SidebarGroupContent>
-            {games.length === 0 ? (
-              <Empty className="border p-2 group-data-[collapsible=icon]:hidden">
-                <EmptyDescription className="text-xs">{sidebar.empty}</EmptyDescription>
-              </Empty>
-            ) : (
-              <SidebarMenu className="group-data-[collapsible=icon]:hidden">
-                {games.map((game) => (
-                  <SidebarMenuItem key={game.id}>
-                    <SidebarMenuButton
-                      isActive={pathname === `/games/${game.id}`}
-                      render={<Link href={`/games/${game.id}`} onNavigate={closeMobile} />}
-                    >
-                      <span>{game.title}</span>
-                    </SidebarMenuButton>
-                    {/* The same menu the game's own header has. Rendered as a
-                        `SidebarMenuAction` so it sits inside the row rather
-                        than beside it: the row is a link, and a button nested
-                        in one would be a link that is sometimes not. Hidden
-                        until the row is hovered or focused — and, once the
-                        menu is open, kept visible by the trigger's
-                        `aria-expanded`. */}
-                    <GameMenu gameId={game.id} title={game.title} trigger={<SidebarMenuAction showOnHover />} />
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            )}
-            <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
+    <>
+      <Sidebar collapsible="icon" mobileTitle={sidebar.title} mobileDescription={sidebar.description} {...props}>
+        <SidebarHeader className="h-14 flex-row items-center justify-between px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2">
+          <Link
+            href="/"
+            onNavigate={closeMobile}
+            className="flex items-center gap-2 group-data-[collapsible=icon]:hidden"
+          >
+            <Image src="/logo.svg" alt="" width={22} height={22} className="size-5.5" />
+            <span className="font-logo text-base">Gamebox</span>
+          </Link>
+          <SidebarTrigger
+            aria-label={isMobile ? messages.close : sidebar.toggle}
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          />
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup className="pt-0">
+            <SidebarMenu>
               <SidebarMenuItem>
-                <Popover>
-                  <PopoverTrigger
-                    render={
-                      <SidebarMenuButton>
-                        <MessageSquareIcon />
-                        <span>{sidebar.recents}</span>
-                      </SidebarMenuButton>
-                    }
-                  />
-                  <PopoverContent side="right" align="start" className="w-56 gap-1.5 p-1.5">
-                    <PopoverHeader className="px-2 pt-1">
-                      <PopoverTitle className="text-xs text-muted-foreground">{sidebar.recents}</PopoverTitle>
-                    </PopoverHeader>
-                    {games.length === 0 ? (
-                      <Empty className="border p-2">
-                        <EmptyDescription className="text-xs">{sidebar.empty}</EmptyDescription>
-                      </Empty>
-                    ) : (
-                      <SidebarMenu>
-                        {games.map((game) => (
-                          <SidebarMenuItem key={game.id}>
-                            <PopoverClose
-                              nativeButton={false}
-                              render={
-                                <SidebarMenuButton
-                                  isActive={pathname === `/games/${game.id}`}
-                                  render={<Link href={`/games/${game.id}`} />}
-                                >
-                                  <span>{game.title}</span>
-                                </SidebarMenuButton>
-                              }
-                            />
-                          </SidebarMenuItem>
-                        ))}
-                      </SidebarMenu>
-                    )}
-                  </PopoverContent>
-                </Popover>
+                <SidebarMenuButton
+                  tooltip={sidebar.newGame}
+                  isActive={pathname === "/"}
+                  render={
+                    <Link href="/" onNavigate={closeMobile} aria-current={pathname === "/" ? "page" : undefined} />
+                  }
+                  className="pointer-coarse:min-h-11"
+                >
+                  <SquarePenIcon />
+                  <span>{sidebar.newGame}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  tooltip={sidebar.search}
+                  aria-keyshortcuts="Control+K Meta+K"
+                  aria-haspopup="dialog"
+                  aria-expanded={searchOpen}
+                  className="pointer-coarse:min-h-11"
+                  onClick={() => setSearchOpen(true)}
+                >
+                  <SearchIcon />
+                  <span>{sidebar.search}</span>
+                </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
-      <SidebarFooter>
-        {credits !== null && (
+          </SidebarGroup>
+          <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+            <SidebarGroupLabel>{sidebar.recents}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              {games.length === 0 ? (
+                <p className="px-2 py-1.5 text-xs text-muted-foreground">{sidebar.empty}</p>
+              ) : (
+                <SidebarMenu>
+                  {games.map((game) => (
+                    <SidebarMenuItem key={game.id}>
+                      <SidebarMenuButton
+                        isActive={pathname === `/games/${game.id}`}
+                        className="pr-8 pointer-coarse:min-h-11"
+                        render={
+                          <Link
+                            href={`/games/${game.id}`}
+                            onNavigate={closeMobile}
+                            aria-current={pathname === `/games/${game.id}` ? "page" : undefined}
+                          />
+                        }
+                      >
+                        <span>{game.title}</span>
+                      </SidebarMenuButton>
+                      <GameMenu gameId={game.id} title={game.title} trigger={<SidebarMenuAction showOnHover />} />
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              )}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter className="border-t border-border/60 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <SidebarMenu>
+            {credits !== null && (
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  tooltip={sidebar.credits}
+                  isActive={pathname === "/billing"}
+                  render={
+                    <Link
+                      href="/billing"
+                      onNavigate={closeMobile}
+                      aria-current={pathname === "/billing" ? "page" : undefined}
+                    />
+                  }
+                  className="pointer-coarse:min-h-11"
+                >
+                  <CoinsIcon />
+                  <span>{sidebar.credits}</span>
+                </SidebarMenuButton>
+                <SidebarMenuBadge>{formatCredits(credits, locale)}</SidebarMenuBadge>
+              </SidebarMenuItem>
+            )}
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={pathname === "/billing"}
-                render={<Link href="/billing" onNavigate={closeMobile} />}
+                tooltip={messages.settings.title}
+                isActive={pathname === "/settings"}
+                render={
+                  <Link
+                    href="/settings"
+                    onNavigate={closeMobile}
+                    aria-current={pathname === "/settings" ? "page" : undefined}
+                  />
+                }
+                className="pointer-coarse:min-h-11"
               >
-                <CoinsIcon />
-                <span>{sidebar.credits}</span>
+                <SettingsIcon />
+                <span>{messages.settings.title}</span>
               </SidebarMenuButton>
-              <SidebarMenuBadge>{formatCredits(credits, locale)}</SidebarMenuBadge>
             </SidebarMenuItem>
           </SidebarMenu>
-        )}
-        <div className="flex items-center justify-between gap-2 px-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-          <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-            <OrganizationSwitcher
-              appearance={{
-                elements: {
-                  rootBox: "w-full! max-w-full",
-                  organizationSwitcherTrigger: "w-full! max-w-full justify-between!",
-                  organizationPreview: "min-w-0",
-                  organizationPreviewTextContainer: "min-w-0",
-                  organizationPreviewMainIdentifier: "truncate",
-                },
-              }}
-            />
-          </div>
-          <UserButton />
-        </div>
-      </SidebarFooter>
-    </Sidebar>
+        </SidebarFooter>
+      </Sidebar>
+      <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
+        <DialogContent closeLabel={messages.close} className="top-[min(24%,10rem)] translate-y-0 gap-2 p-2 sm:max-w-md">
+          <DialogTitle className="px-2 pt-3 pr-10 pb-1">{sidebar.search}</DialogTitle>
+          <Command>
+            <CommandInput aria-label={sidebar.search} placeholder={sidebar.searchPlaceholder} />
+            <CommandList label={sidebar.recents}>
+              <CommandEmpty>{games.length ? sidebar.searchEmpty : sidebar.empty}</CommandEmpty>
+              {games.map(({ id, title }) => (
+                <CommandItem
+                  key={id}
+                  value={id}
+                  keywords={[title]}
+                  onSelect={() => {
+                    setSearchOpen(false);
+                    closeMobile();
+                    router.push(`/games/${id}`);
+                  }}
+                >
+                  <MessageSquareIcon aria-hidden />
+                  <span className="truncate">{title}</span>
+                </CommandItem>
+              ))}
+            </CommandList>
+          </Command>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

@@ -4,6 +4,7 @@ import { stepCountIs } from "ai";
 import { chargeStep, hasCreditsToBuild, OUT_OF_CREDITS } from "@/libs/billing/ledger";
 import { getModelRates, priceStep } from "@/libs/billing/pricing";
 import { recordChatOutcome } from "@/libs/games/chat-delivery";
+import { readGameChatOptions } from "@/libs/games/chat-options";
 import { loadGameMessages, loadGameOrgId, saveGameMessages, saveGameTurn } from "@/libs/games/chat-store";
 import { gameInstructions } from "@/libs/games/instructions";
 import { getGameModel, getGameModelId } from "@/libs/games/models";
@@ -14,6 +15,14 @@ import { describeError, elapsed, logger } from "@/libs/observability";
 // many steps; the default of one would stop the turn dead after the first tool
 // call, before the model has said anything.
 const MAX_STEPS = 48;
+
+const modeInstructions = {
+  auto: "Follow the player's latest request. Decide whether to answer directly, plan, or build.",
+  chat: "You are Gamebox's 3D browser game assistant. Answer the player directly in their language. Use the conversation for context. Do not claim to have inspected or edited the game.",
+  plan: "Plan a playable Three.js browser game. Outline the gameplay, controls, implementation, asset workflow and playtest. Use ask_player for one meaningful design choice at a time. Answer in the player's language and wait for a new request in Auto or Build mode before editing files.",
+  build:
+    "Implement a playable version in this turn. Use sensible defaults unless an unresolved choice would fundamentally change the game.",
+};
 
 /**
  * A game's chat thread, run as one long-lived task per conversation.
@@ -180,16 +189,36 @@ export const gameChat = chat.agent({
     const rates = getModelRates();
     const model = getGameModel({ includeUsage: Boolean(rates) });
     const orgId = rates ? await loadGameOrgId(chatId) : undefined;
+    const submissions = chat.history.all().filter(({ role }) => role === "user");
+    const { gameboxMode = "auto" } = readGameChatOptions(submissions.at(-1)?.metadata) ?? {};
+    const attachments = new Set<string>();
+    for (const { metadata } of submissions.toReversed()) {
+      const asset = readGameChatOptions(metadata)?.gameboxAsset;
+      if (asset) attachments.add(asset);
+      if (attachments.size === 8) break;
+    }
 
     return streamText({
       tools,
+      activeTools: gameboxMode === "chat" ? [] : gameboxMode === "plan" ? ["ask_player"] : undefined,
       // File tools can edit the same path and must see the preceding write.
       toolCallConcurrency: 1,
       model,
       // `instructions`, not the deprecated `system`. Passed here rather than
       // through `chat.prompt.set()` because the prompt is static — there is no
       // per-chat or dashboard-versioned part of it to resolve in a hook.
-      instructions: gameInstructions,
+      instructions: [
+        ...(gameboxMode === "auto" || gameboxMode === "build" ? gameInstructions : []),
+        { role: "system", content: modeInstructions[gameboxMode] },
+        ...(attachments.size
+          ? [
+              {
+                role: "system" as const,
+                content: `Recent 3D attachments, newest first, relative to the game directory: ${[...attachments].join(", ")}. Use the matching file if the player asks to use an attachment.`,
+              },
+            ]
+          : []),
+      ],
       messages,
       // Fires on stop and on cancel. Without it, Stop only updates the UI.
       abortSignal: signal,

@@ -1,6 +1,8 @@
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
 import { z } from "zod";
 
+import { readGameChatOptions } from "@/libs/games/chat-options";
+
 export const ASK_PLAYER = "ask_player";
 
 const turnOutcome = z.enum(["idle", "stopped", "turnFailed"]);
@@ -84,6 +86,7 @@ const userMessage = z.object({
   id: z.string(),
   role: z.literal("user"),
   parts: z.array(z.object({ type: z.literal("text"), text: z.string() })),
+  metadata: z.unknown().transform(readGameChatOptions).optional(),
 });
 
 const inputMessage = z
