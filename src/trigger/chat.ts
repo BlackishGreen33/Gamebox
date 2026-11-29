@@ -4,7 +4,7 @@ import { stepCountIs } from "ai";
 import { chargeStep, hasCreditsToBuild, OUT_OF_CREDITS } from "@/libs/billing/ledger";
 import { getModelRates, priceStep } from "@/libs/billing/pricing";
 import { recordChatOutcome } from "@/libs/games/chat-delivery";
-import { readGameChatOptions } from "@/libs/games/chat-options";
+import { GAME_CHAT_QUEUE_TTL, readGameChatOptions } from "@/libs/games/chat-options";
 import { loadGameMessages, loadGameOrgId, saveGameMessages, saveGameTurn } from "@/libs/games/chat-store";
 import { gameInstructions } from "@/libs/games/instructions";
 import { getGameModel, getGameModelId } from "@/libs/games/models";
@@ -36,6 +36,7 @@ const modeInstructions = {
  */
 export const gameChat = chat.agent({
   id: "game-chat",
+  ttl: GAME_CHAT_QUEUE_TTL,
   uiMessageStreamOptions: {
     onError: () => "The turn could not finish. Please try again.",
   },

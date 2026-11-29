@@ -137,16 +137,20 @@ it("only starts an already stored opening prompt when Trigger has not received i
   });
 });
 
-it("ends the wait when an accepted opening prompt expires in the queue", async () => {
+it.each([
+  ["EXPIRED", false],
+  ["CANCELED", false],
+  ["CRASHED", true],
+])("ends the wait when a run is %s without a completed turn", async (status, isCompleted) => {
   saveGame([prompt]);
   channels([submission(0, prompt)]);
-  retrieveRun.mockResolvedValue({ status: "EXPIRED", isCompleted: false });
+  retrieveRun.mockResolvedValue({ status, isCompleted });
 
   await expect(restore("message-prompt")).resolves.toMatchObject({
     messages: [prompt],
     phase: "turnFailed",
     received: true,
-    expiredInputSeq: 0,
+    failedInputSeq: 0,
     session: { isStreaming: false },
   });
 });

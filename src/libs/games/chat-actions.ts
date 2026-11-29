@@ -1,26 +1,29 @@
 "use server";
 
 import * as Sentry from "@sentry/nextjs";
-import { chat, type ChatStartSessionParams } from "@trigger.dev/sdk/ai";
+import { chat } from "@trigger.dev/sdk/ai";
 
 import { hasCreditsToBuild, OUT_OF_CREDITS } from "@/libs/billing/ledger";
 import { games } from "@/libs/db/schema";
 import { authorizeGame } from "@/libs/games/authorize";
+import { GAME_CHAT_QUEUE_TTL } from "@/libs/games/chat-options";
 import { createSessionToken } from "@/libs/games/chat-session";
 import { describeError, elapsed } from "@/libs/observability";
 import type { gameChat } from "@/trigger/chat";
 
-const startSession = chat.createStartSessionAction<typeof gameChat>("game-chat");
+const startSession = chat.createStartSessionAction<typeof gameChat>("game-chat", {
+  triggerConfig: { ttl: GAME_CHAT_QUEUE_TTL },
+});
 
 /**
  * Creates the chat session and triggers its first run, then returns a
  * session-scoped token. Idempotent on (environment, chatId), so two tabs
  * converge on one session.
  */
-export async function startGameChatSession(params: ChatStartSessionParams<typeof gameChat>) {
+export async function startGameChatSession({ chatId }: { chatId: string }) {
   const startedAt = performance.now();
 
-  const { orgId } = await authorizeGame(params.chatId, "startGameChatSession", { id: games.id });
+  const { orgId } = await authorizeGame(chatId, "startGameChatSession", { id: games.id });
 
   // Checked before the session exists rather than inside it: a session that
   // cannot afford a turn should never be created, because creating one starts a
@@ -28,8 +31,8 @@ export async function startGameChatSession(params: ChatStartSessionParams<typeof
   // checks again on every turn after this — a thread outlives the balance that
   // opened it.
   if (!(await hasCreditsToBuild(orgId))) {
-    Sentry.logger.info(Sentry.logger.fmt`Refused a chat session for game ${params.chatId} — no credits`, {
-      "game.id": params.chatId,
+    Sentry.logger.info(Sentry.logger.fmt`Refused a chat session for game ${chatId} — no credits`, {
+      "game.id": chatId,
       "organization.id": orgId,
     });
 
@@ -37,13 +40,13 @@ export async function startGameChatSession(params: ChatStartSessionParams<typeof
   }
 
   try {
-    const session = await startSession(params);
+    const session = await startSession({ chatId });
 
     // The handover from the web app to the Trigger.dev worker. Logged on both
     // sides — `trigger/chat.ts` records the turn this starts — so a thread that
     // never streams can be placed on one side of the boundary or the other.
-    Sentry.logger.info(Sentry.logger.fmt`Started chat session for game ${params.chatId}`, {
-      "game.id": params.chatId,
+    Sentry.logger.info(Sentry.logger.fmt`Started chat session for game ${chatId}`, {
+      "game.id": chatId,
       duration_ms: elapsed(startedAt),
     });
 
@@ -52,8 +55,8 @@ export async function startGameChatSession(params: ChatStartSessionParams<typeof
     // Idempotent on (environment, chatId), so this is not a second tab losing
     // a race — it is the session genuinely failing to start, which leaves the
     // player with a composer that does nothing.
-    Sentry.logger.error(Sentry.logger.fmt`Could not start chat session for game ${params.chatId}`, {
-      "game.id": params.chatId,
+    Sentry.logger.error(Sentry.logger.fmt`Could not start chat session for game ${chatId}`, {
+      "game.id": chatId,
       ...describeError(error),
       duration_ms: elapsed(startedAt),
     });

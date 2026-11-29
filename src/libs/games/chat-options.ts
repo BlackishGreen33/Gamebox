@@ -6,6 +6,7 @@ export const gameModes = ["auto", "chat", "plan", "build"] as const;
 export type GameMode = (typeof gameModes)[number];
 export const MAX_GAME_ASSET_BYTES = 4 * 1024 * 1024;
 export const MAX_GAME_TRIANGLES = 100_000;
+export const GAME_CHAT_QUEUE_TTL = "45s";
 
 export const gameAssetPath = z
   .string()
