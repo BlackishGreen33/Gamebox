@@ -137,6 +137,20 @@ it("only starts an already stored opening prompt when Trigger has not received i
   });
 });
 
+it("ends the wait when an accepted opening prompt expires in the queue", async () => {
+  saveGame([prompt]);
+  channels([submission(0, prompt)]);
+  retrieveRun.mockResolvedValue({ status: "EXPIRED", isCompleted: false });
+
+  await expect(restore("message-prompt")).resolves.toMatchObject({
+    messages: [prompt],
+    phase: "turnFailed",
+    received: true,
+    expiredInputSeq: 0,
+    session: { isStreaming: false },
+  });
+});
+
 it("restores an accepted answer past an older completion without repeating the question", async () => {
   saveGame([prompt, question], "4");
   channels([submission(0, prompt), submission(1, answer)], [boundary(5, undefined, 0)]);

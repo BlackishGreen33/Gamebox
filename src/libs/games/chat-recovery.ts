@@ -169,8 +169,15 @@ export async function restoreGameChat({
       ? await runs.retrieve(session.currentRunId, { retry: { maxAttempts: 1 } })
       : undefined;
 
-  if (!completed && (!run || run.isCompleted)) {
-    return { messages: thread, hasPreview, phase: "turnFailed", session: sessionState, received } as const;
+  if (!completed && (!run || run.isCompleted || run.status === "EXPIRED")) {
+    return {
+      messages: thread,
+      hasPreview,
+      phase: "turnFailed",
+      session: sessionState,
+      received,
+      expiredInputSeq: run?.status === "EXPIRED" ? next.seqNum : undefined,
+    } as const;
   }
 
   return {

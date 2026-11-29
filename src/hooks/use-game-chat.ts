@@ -22,6 +22,7 @@ import { describeError } from "@/libs/observability";
 import type { gameChat } from "@/trigger/chat";
 
 const recoverChat = hc<ChatRecoveryRoute>("").api.games[":id"].chat.$get;
+const QUEUE_STATUS_INTERVAL_MS = 20_000;
 
 type ChatPhase =
   | "idle"
@@ -54,7 +55,13 @@ export function useGameChat({
   const [phase, setPhase] = useState<ChatPhase>("checking");
   const [allowOpeningTurn] = useState(!outOfCredits);
   const [replayBase, setReplayBase] = useState<UIMessage>();
-  const delivery = useRef({ confirmed: false, waitingForWorker: false, agentFailed: false, completed: false });
+  const delivery = useRef({
+    confirmed: false,
+    waitingForWorker: false,
+    started: false,
+    agentFailed: false,
+    completed: false,
+  });
   const unsent = useRef<UIMessage | undefined>(undefined);
   const onPromptDelivered = useRef<(() => void) | undefined>(undefined);
   const stopping = useRef(false);
@@ -92,6 +99,7 @@ export function useGameChat({
           if (delivery.current.confirmed && !stopping.current) setPhase("waitingForWorker");
           break;
         case "first-chunk":
+          delivery.current.started = true;
           if (!stopping.current) setPhase("generating");
           break;
         case "turn-completed":
@@ -119,7 +127,13 @@ export function useGameChat({
     resumeStreamIsReplay: true,
     sendMessages: async ({ abortSignal, ...options }) => {
       unsent.current = options.messages.at(-1);
-      delivery.current = { confirmed: false, waitingForWorker: false, agentFailed: false, completed: false };
+      delivery.current = {
+        confirmed: false,
+        waitingForWorker: false,
+        started: false,
+        agentFailed: false,
+        completed: false,
+      };
       setPhase("sending");
 
       // AI SDK stops its local reader on unmount. Give Trigger only the
@@ -222,6 +236,7 @@ export function useGameChat({
             delivery.current = {
               confirmed: true,
               waitingForWorker: snapshot.phase === "waitingForWorker",
+              started: false,
               agentFailed: false,
               completed: false,
             };
@@ -250,6 +265,50 @@ export function useGameChat({
     void recover(controller.signal, allowOpeningTurn);
     return () => controller.abort();
   }, [allowOpeningTurn, recover]);
+
+  const waitingInQueue = phase === "queued" || phase === "waitingForWorker";
+  useEffect(() => {
+    if (!waitingInQueue || !delivery.current.confirmed) return;
+
+    const queuedDelivery = delivery.current;
+    const controller = new AbortController();
+    const stillWaiting = () =>
+      !controller.signal.aborted &&
+      delivery.current === queuedDelivery &&
+      !queuedDelivery.started &&
+      !queuedDelivery.completed &&
+      !stopping.current;
+
+    let timer = window.setTimeout(checkQueueStatus, QUEUE_STATUS_INTERVAL_MS);
+    async function checkQueueStatus() {
+      if (!stillWaiting()) return;
+      const inputSeq = transport.getSession(gameId)?.activeInputSeq;
+      if (inputSeq !== undefined) {
+        try {
+          const response = await recoverChat(
+            { param: { id: gameId }, query: {} },
+            { init: { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) } },
+          );
+          if (response.ok) {
+            const snapshot = await response.json();
+            if ("expiredInputSeq" in snapshot && snapshot.expiredInputSeq === inputSeq && stillWaiting()) {
+              setPhase("turnFailed");
+              await stop();
+              return;
+            }
+          }
+        } catch {
+          // A missed status check does not change the live stream.
+        }
+      }
+      if (stillWaiting()) timer = window.setTimeout(checkQueueStatus, QUEUE_STATUS_INTERVAL_MS);
+    }
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [gameId, stop, transport, waitingInQueue]);
 
   async function reconnect(resend = false) {
     const signal = recovery.current?.signal;
