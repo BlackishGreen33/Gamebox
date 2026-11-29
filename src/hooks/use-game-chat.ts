@@ -4,10 +4,12 @@ import { useChat } from "@ai-sdk/react";
 import * as Sentry from "@sentry/nextjs";
 import type { ChatTransportEvent } from "@trigger.dev/sdk/chat";
 import { useTriggerChatTransport } from "@trigger.dev/sdk/chat/react";
-import { type ChatTransport, getToolName, isToolUIPart, type UIMessage, type UIMessageChunk } from "ai";
+import { type ChatTransport, type UIMessage, type UIMessageChunk, validateUIMessages } from "ai";
+import { hc } from "hono/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { mintGameChatAccessToken, restoreGameChat, startGameChatSession } from "@/libs/games/chat-actions";
+import type { ChatRecoveryRoute } from "@/app/api/games/[id]/chat/route";
+import { mintGameChatAccessToken, startGameChatSession } from "@/libs/games/chat-actions";
 import {
   applyChatInput,
   ASK_PLAYER,
@@ -18,6 +20,8 @@ import {
 import type { GameChatOptions } from "@/libs/games/chat-options";
 import { describeError } from "@/libs/observability";
 import type { gameChat } from "@/trigger/chat";
+
+const recoverChat = hc<ChatRecoveryRoute>("").api.games[":id"].chat.$get;
 
 type ChatPhase =
   | "idle"
@@ -38,12 +42,14 @@ export function useGameChat({
   gameId,
   initialMessages,
   outOfCredits,
+  onRestore,
   onTurnComplete,
 }: {
   gameId: string;
   initialMessages: UIMessage[];
   outOfCredits: boolean;
-  onTurnComplete: (previewChanged: boolean) => void;
+  onRestore: (messages: UIMessage[], hasPreview: boolean) => void;
+  onTurnComplete: (messages: UIMessage[]) => void;
 }) {
   const [phase, setPhase] = useState<ChatPhase>("checking");
   const [allowOpeningTurn] = useState(!outOfCredits);
@@ -51,6 +57,7 @@ export function useGameChat({
   const delivery = useRef({ confirmed: false, waitingForWorker: false, agentFailed: false, completed: false });
   const unsent = useRef<UIMessage | undefined>(undefined);
   const stopping = useRef(false);
+  const recovery = useRef<AbortController | null>(null);
 
   const transport = useTriggerChatTransport<typeof gameChat>({
     task: "game-chat",
@@ -132,10 +139,10 @@ export function useGameChat({
         return delivery.current.confirmed ? "connectionLost" : "sendUnconfirmed";
       });
     },
-    onFinish: ({ isAbort, isError, message }) => {
+    onFinish: ({ isAbort, isError, messages: latestMessages }) => {
       if (isAbort || stopping.current) return;
       if (isError) {
-        if (delivery.current.agentFailed) onTurnComplete(true);
+        if (delivery.current.agentFailed) onTurnComplete(restoreAssistantParts(latestMessages, replayBase));
         return;
       }
       if (!delivery.current.completed) {
@@ -147,44 +154,38 @@ export function useGameChat({
         if (current === "sessionClosed") return current;
         return unsent.current ? "sendUnconfirmed" : "idle";
       });
-      onTurnComplete(
-        message.parts.some((part) => {
-          if (!isToolUIPart(part) || part.state !== "output-available") return false;
-          switch (getToolName(part)) {
-            case "write_file":
-            case "replace_text":
-            case "delete_file":
-              return true;
-            case "create_blender_asset":
-            case "optimize_blender_asset": {
-              const { output } = part;
-              return Boolean(output && typeof output === "object" && "status" in output && output.status === "ready");
-            }
-            default:
-              return false;
-          }
-        }),
-      );
+      onTurnComplete(restoreAssistantParts(latestMessages, replayBase));
     },
   });
 
   const recover = useCallback(
-    async (isCurrent: () => boolean, mayStart: boolean, resend = false) => {
+    async (signal: AbortSignal, mayStart: boolean, resend = false) => {
       try {
         const pending = unsent.current;
         const pendingId = chatDeliveryId(pending);
-        const snapshot = await restoreGameChat(gameId, pendingId);
-        if (!isCurrent()) return;
+        const response = await recoverChat(
+          { param: { id: gameId }, query: { pendingDelivery: pendingId } },
+          { init: { signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) } },
+        );
+        if (!response.ok) throw new Error(`Chat recovery failed (${response.status})`);
+        const snapshot = await response.json();
 
         if (snapshot.phase === "sessionClosed") {
-          setPhase("sessionClosed");
+          if (!signal.aborted) setPhase("sessionClosed");
           return;
         }
 
-        if (snapshot.session) transport.setSession(gameId, snapshot.session);
+        const restoredMessages = snapshot.messages.length
+          ? await validateUIMessages({ messages: snapshot.messages })
+          : [];
+        if (signal.aborted) return;
 
-        if (pending && pendingId && !snapshot.received && !snapshot.session?.isStreaming) {
-          const thread = applyChatInput(snapshot.messages, pending);
+        const session = "session" in snapshot ? snapshot.session : undefined;
+        onRestore(restoredMessages, snapshot.hasPreview);
+        if (session) transport.setSession(gameId, session);
+
+        if (pending && pendingId && !snapshot.received && !session?.isStreaming) {
+          const thread = applyChatInput(restoredMessages, pending);
           if (resend && chatDeliveryId(thread.at(-1)) === pendingId) {
             setReplayBase(undefined);
             setMessages(thread);
@@ -196,7 +197,7 @@ export function useGameChat({
         }
 
         if (snapshot.received) unsent.current = undefined;
-        setMessages(snapshot.messages);
+        setMessages(restoredMessages);
         setReplayBase(undefined);
 
         if (snapshot.phase === "start") {
@@ -207,8 +208,8 @@ export function useGameChat({
           }
         } else {
           setPhase(snapshot.phase);
-          if (snapshot.session?.isStreaming) {
-            const last = snapshot.messages.at(-1);
+          if (session?.isStreaming) {
+            const last = restoredMessages.at(-1);
             setReplayBase(last?.role === "assistant" ? last : undefined);
             delivery.current = {
               confirmed: true,
@@ -217,7 +218,7 @@ export function useGameChat({
               completed: false,
             };
             await resumeStream();
-            if (isCurrent() && !delivery.current.completed && !delivery.current.agentFailed && !stopping.current) {
+            if (!signal.aborted && !delivery.current.completed && !delivery.current.agentFailed && !stopping.current) {
               setPhase((current) =>
                 current === "queued" || current === "waitingForWorker" || current === "generating"
                   ? "connectionLost"
@@ -227,26 +228,27 @@ export function useGameChat({
           }
         }
       } catch (error) {
-        if (!isCurrent()) return;
+        if (signal.aborted) return;
         Sentry.captureException(error, { tags: { "game.id": gameId } });
         setPhase(unsent.current ? "sendUnconfirmed" : "connectionLost");
       }
     },
-    [gameId, resumeStream, sendMessage, setMessages, transport],
+    [gameId, onRestore, resumeStream, sendMessage, setMessages, transport],
   );
 
   useEffect(() => {
-    let mounted = true;
-    void recover(() => mounted, allowOpeningTurn);
-    return () => {
-      mounted = false;
-    };
+    const controller = new AbortController();
+    recovery.current = controller;
+    void recover(controller.signal, allowOpeningTurn);
+    return () => controller.abort();
   }, [allowOpeningTurn, recover]);
 
   async function reconnect(resend = false) {
+    const signal = recovery.current?.signal;
+    if (!signal) return;
     setPhase("checking");
     await stop();
-    await recover(() => true, !outOfCredits, resend);
+    if (!signal.aborted) await recover(signal, !outOfCredits, resend);
   }
 
   async function stopGeneration() {
@@ -262,7 +264,7 @@ export function useGameChat({
       if (!sent && current === "connectionLost") return current;
       return sent ? "stopped" : "stopFailed";
     });
-    if (sent || delivery.current.completed) onTurnComplete(true);
+    if (sent || delivery.current.completed) onTurnComplete(restoreAssistantParts(messages, replayBase));
   }
 
   async function answerQuestion(toolCallId: string, option: { id: string; label: string }) {

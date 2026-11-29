@@ -5,7 +5,7 @@ import { z } from "zod";
 const previewSchema = z.object({ url: z.url({ protocol: /^https$/ }) });
 const previewErrorSchema = z.object({ error: z.string() });
 
-export function useGamePreview(gameId: string, revision: number, enabled: boolean) {
+export function useGamePreview(gameId: string, revision: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: ["game-preview", gameId, revision],
     enabled,
@@ -33,7 +33,8 @@ export function useGamePreview(gameId: string, revision: number, enabled: boolea
         throw new Error(message ?? "Preview is unavailable", { cause: error });
       }
     },
-    gcTime: 0,
+    staleTime: 60_000,
+    gcTime: 2 * 60_000,
     networkMode: "always",
     retry: false,
     refetchOnReconnect: false,

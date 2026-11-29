@@ -44,7 +44,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { useGameChat } from "@/hooks/use-game-chat";
 import { uploadGameAsset } from "@/libs/games/actions";
-import { ASK_PLAYER } from "@/libs/games/chat-delivery";
+import { ASK_PLAYER, toolCallPath, toolResultStatus } from "@/libs/games/chat-delivery";
 import { type GameMode, readGameChatOptions } from "@/libs/games/chat-options";
 import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
@@ -54,13 +54,15 @@ export function ChatThread({
   title,
   credits,
   initialMessages,
+  onRestore,
   onTurnComplete,
 }: {
   gameId: string;
   title: string;
   credits: bigint | null;
   initialMessages: UIMessage[];
-  onTurnComplete: (previewChanged: boolean) => void;
+  onRestore: (messages: UIMessage[], hasPreview: boolean) => void;
+  onTurnComplete: (messages: UIMessage[]) => void;
 }) {
   const { messages: copy } = useI18n();
   const { chat } = copy;
@@ -75,6 +77,7 @@ export function ChatThread({
     gameId,
     initialMessages,
     outOfCredits,
+    onRestore,
     onTurnComplete,
   });
 
@@ -90,7 +93,7 @@ export function ChatThread({
   const status = phase === "idle" ? (pendingQuestion ? chat.waitingForAnswer : "") : chat[phase];
   const inBackground = phase === "waitingForWorker" || phase === "queued" || phase === "generating";
 
-  const composerDisabled = busy || pendingQuestion || outOfCredits || needsReconnect || phase === "sessionClosed";
+  const composerDisabled = pendingQuestion || outOfCredits || phase === "sessionClosed";
 
   async function handleSubmit(value: string, mode: GameMode, attachment?: FormData) {
     setAssetError(undefined);
@@ -314,6 +317,7 @@ export function ChatThread({
           onStop={() => void stopGeneration()}
           streaming={canStop}
           disabled={composerDisabled}
+          sendDisabled={busy || needsReconnect}
           placeholder={outOfCredits ? chat.outOfCredits : pendingQuestion ? chat.answerAbove : chat.prompt}
         />
         {assetError && (
@@ -349,9 +353,8 @@ function ToolCallMarker({ part, active = false }: { part: ToolUIPart | DynamicTo
   const status = toolCallStatus(part.state);
   const toolName = getToolName(part);
   const verbs = Object.entries(chat.tools).find(([name]) => name === toolName)?.[1] ?? chat.working;
-  const target = toolCallTarget(part.input);
-  const result = part.state === "output-available" ? part.output : undefined;
-  const assetStatus = result && typeof result === "object" && "status" in result ? result.status : undefined;
+  const target = toolCallPath(part.input);
+  const assetStatus = toolResultStatus(part);
   const failed =
     status === "failed" || assetStatus === "failed" || assetStatus === "needs_changes" || assetStatus === "unavailable";
   const running = status === "active" && active;
@@ -392,24 +395,6 @@ function toolCallStatus(state: ToolUIPart["state"] | DynamicToolUIPart["state"])
     default:
       return "active";
   }
-}
-
-/**
- * The file a call is about, when it names one.
- *
- * The thread is rendered from untyped `UIMessage`s, so the input arrives as
- * `unknown` — and mid-stream it is a partial object that may not have reached
- * `path` yet, which is the same "no target to show" case as a tool that takes
- * none.
- */
-function toolCallTarget(input: unknown): string | undefined {
-  if (typeof input !== "object" || input === null || !("path" in input)) {
-    return undefined;
-  }
-
-  const { path } = input as { path?: unknown };
-
-  return typeof path === "string" && path !== "" ? path : undefined;
 }
 
 /**
@@ -522,8 +507,7 @@ function AskPlayerCard({
 /**
  * A question, once the whole of one has arrived.
  *
- * Read defensively for the same reason as `toolCallTarget`: the thread renders
- * untyped `UIMessage`s, so the input is `unknown` here, and mid-stream it is a
+ * Tool input is `unknown` here, and mid-stream it is a
  * partial object that may hold half a question and one option so far. Anything
  * short of a question with two options to answer it isn't askable yet.
  */

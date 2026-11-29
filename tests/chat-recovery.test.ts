@@ -1,14 +1,18 @@
-import type { UIMessage } from "ai";
+import { type UIMessage, validateUIMessages } from "ai";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { restoreGameChat } from "@/libs/games/chat-actions";
-import { recordChatOutcome, restoreAssistantParts } from "@/libs/games/chat-delivery";
+import {
+  displayChatMessages,
+  gamePreviewRevision,
+  recordChatOutcome,
+  restoreAssistantParts,
+} from "@/libs/games/chat-delivery";
+import { restoreGameChat } from "@/libs/games/chat-recovery";
 
-const { authorizeGame, retrieveRun } = vi.hoisted(() => ({ authorizeGame: vi.fn(), retrieveRun: vi.fn() }));
+const { getGame, retrieveRun } = vi.hoisted(() => ({ getGame: vi.fn(), retrieveRun: vi.fn() }));
 
-vi.mock("@/libs/games/authorize", () => ({ authorizeGame }));
-vi.mock("@/libs/billing/ledger", () => ({ hasCreditsToBuild: vi.fn(), OUT_OF_CREDITS: "Out of credits" }));
-vi.mock("@trigger.dev/sdk/ai", () => ({ chat: { createStartSessionAction: vi.fn() } }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/libs/games/queries", () => ({ getGame }));
 vi.mock("@trigger.dev/sdk", () => ({
   sessions: { retrieve: () => Promise.resolve({ currentRunId: "run" }) },
   runs: { retrieve: retrieveRun },
@@ -49,8 +53,12 @@ const answer = {
   ],
 };
 
-function authorize(messages: UIMessage[], chatLastEventId: string | null = null) {
-  authorizeGame.mockResolvedValue({ game: { messages, chatLastEventId, chatAccessToken: "test-token" } });
+function saveGame(messages: UIMessage[], chatLastEventId: string | null = null) {
+  getGame.mockResolvedValue({ messages, chatLastEventId, chatAccessToken: "test-token" });
+}
+
+function restore(pendingDelivery?: string) {
+  return restoreGameChat({ chatId: gameId, pendingDelivery, signal: new AbortController().signal });
 }
 
 function submission(seqNum: number, message: UIMessage | typeof answer) {
@@ -86,30 +94,41 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it("reads the chat channels from the configured Trigger branch", async () => {
-  vi.stubEnv("TRIGGER_PREVIEW_BRANCH", "gamebox-demo");
-  authorize([prompt]);
-  const fetchRecords = channels([submission(0, prompt)]);
+it.each([
+  ["gamebox-demo", "main", "dev", "gamebox-demo"],
+  [undefined, "main", "dev", "main"],
+  [undefined, undefined, "dev", "dev"],
+  [undefined, undefined, "default", null],
+])(
+  "routes both chat channels with preview=%s, Git=%s, development=%s",
+  async (previewBranch, gitBranch, devBranch, expected) => {
+    vi.stubEnv("TRIGGER_PREVIEW_BRANCH", previewBranch);
+    vi.stubEnv("VERCEL_GIT_COMMIT_REF", gitBranch);
+    vi.stubEnv("TRIGGER_DEV_BRANCH", devBranch);
+    saveGame([prompt]);
+    const fetchRecords = channels([submission(0, prompt)]);
 
-  await restoreGameChat(gameId, "message-prompt");
+    await restore("message-prompt");
 
-  expect(fetchRecords).toHaveBeenCalledTimes(2);
-  for (const [, init] of fetchRecords.mock.calls) {
-    expect(new Headers(init?.headers).get("x-trigger-branch")).toBe("gamebox-demo");
-  }
-});
+    expect(fetchRecords).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetchRecords.mock.calls) {
+      expect(new Headers(init?.headers).get("x-trigger-branch")).toBe(expected);
+    }
+  },
+);
 
 it("only starts an already stored opening prompt when Trigger has not received it", async () => {
-  authorize([prompt]);
+  saveGame([prompt]);
   channels([]);
-  await expect(restoreGameChat(gameId, "message-prompt")).resolves.toEqual({
+  await expect(restore("message-prompt")).resolves.toEqual({
     messages: [prompt],
+    hasPreview: false,
     phase: "start",
     received: false,
   });
 
   channels([submission(0, prompt)]);
-  await expect(restoreGameChat(gameId, "message-prompt")).resolves.toMatchObject({
+  await expect(restore("message-prompt")).resolves.toMatchObject({
     messages: [prompt],
     phase: "queued",
     received: true,
@@ -118,17 +137,17 @@ it("only starts an already stored opening prompt when Trigger has not received i
 });
 
 it("restores an accepted answer past an older completion without repeating the question", async () => {
-  authorize([prompt, question], "4");
+  saveGame([prompt, question], "4");
   channels([submission(0, prompt), submission(1, answer)], [boundary(5, undefined, 0)]);
 
-  const snapshot = await restoreGameChat(gameId, "answer-controls");
+  const snapshot = await restore("answer-controls");
   expect(snapshot).toMatchObject({
     phase: "queued",
     received: true,
     session: { lastEventId: "5", activeInputSeq: 1, isStreaming: true },
   });
-  expect(snapshot.messages).toHaveLength(2);
-  expect(snapshot.messages[1].parts[0]).toMatchObject({
+  expect(snapshot?.messages).toHaveLength(2);
+  expect(snapshot?.messages[1].parts[0]).toMatchObject({
     input: question.parts[0].input,
     output: answer.parts[0].output,
   });
@@ -138,9 +157,10 @@ it("restores an accepted answer past an older completion without repeating the q
     role: "assistant",
     parts: [{ type: "text", text: "The game is ready." }],
   };
-  const replay = restoreAssistantParts([prompt, reply], snapshot.messages[1]);
-  expect(replay[1].parts).toEqual([...snapshot.messages[1].parts, ...reply.parts]);
-  expect(restoreAssistantParts(replay, snapshot.messages[1])).toBe(replay);
+  const restoredQuestion = snapshot?.messages[1];
+  const replay = restoreAssistantParts([prompt, reply], restoredQuestion);
+  expect(replay[1].parts).toEqual([...(restoredQuestion?.parts ?? []), ...reply.parts]);
+  expect(restoreAssistantParts(replay, restoredQuestion)).toBe(replay);
 });
 
 it("restores the mode and attachment when a follow-up message reached Trigger before Postgres", async () => {
@@ -151,10 +171,10 @@ it("restores the mode and attachment when a follow-up message reached Trigger be
     parts: [{ type: "text", text: "Use my model" }],
     metadata: { gameboxMode: "build", gameboxAsset: "assets/hero.glb" },
   };
-  authorize([prompt, finished], "4");
+  saveGame([prompt, finished], "4");
   channels([submission(0, prompt), submission(1, next)], [boundary(4, 0, 0)]);
 
-  await expect(restoreGameChat(gameId, "message-next")).resolves.toMatchObject({
+  await expect(restore("message-next")).resolves.toMatchObject({
     phase: "queued",
     received: true,
     messages: [prompt, finished, next],
@@ -162,10 +182,10 @@ it("restores the mode and attachment when a follow-up message reached Trigger be
 });
 
 it("replays a finished turn when the output reaches Trigger before the database write", async () => {
-  authorize([prompt, question], "4");
+  saveGame([prompt, question], "4");
   const fetchRecords = channels([submission(0, prompt), submission(1, answer)], [boundary(4, 0, 1), boundary(8, 1, 1)]);
 
-  await expect(restoreGameChat(gameId, "answer-controls")).resolves.toMatchObject({
+  await expect(restore("answer-controls")).resolves.toMatchObject({
     received: true,
     session: { lastEventId: "4", activeInputSeq: 1, isStreaming: true },
   });
@@ -177,14 +197,66 @@ it.each(["stopped", "turnFailed"] as const)(
   "restores a %s turn after reload even if the old cursor was trimmed",
   async (phase) => {
     const messages = recordChatOutcome([prompt], phase);
-    authorize(messages, "4");
+    saveGame(messages, "4");
     channels([submission(0, prompt)]);
 
-    await expect(restoreGameChat(gameId)).resolves.toMatchObject({ phase, session: { isStreaming: false } });
+    await expect(restore()).resolves.toMatchObject({ phase, session: { isStreaming: false } });
     expect(retrieveRun).not.toHaveBeenCalled();
 
-    authorize(messages);
+    saveGame(messages);
     channels([]);
-    await expect(restoreGameChat(gameId)).resolves.toMatchObject({ phase });
+    await expect(restore()).resolves.toMatchObject({ phase });
   },
 );
+
+it("keeps valid tool activity and questions in browser history without file contents", async () => {
+  const toolMessage: UIMessage = {
+    id: "files",
+    role: "assistant",
+    parts: [
+      { type: "reasoning", text: "Private scratch work" },
+      {
+        type: "tool-read_file",
+        toolCallId: "read",
+        state: "output-available",
+        input: { path: "index.html" },
+        output: "Old file contents",
+      },
+      {
+        type: "tool-write_file",
+        toolCallId: "edit",
+        state: "output-available",
+        input: { path: "index.html", content: "New file contents" },
+        output: "Wrote index.html",
+      },
+      {
+        type: "tool-create_blender_asset",
+        toolCallId: "model",
+        state: "output-available",
+        input: { parts: [] },
+        output: { status: "ready", path: "assets/model.glb" },
+      },
+      {
+        type: "tool-optimize_blender_asset",
+        toolCallId: "failed-model",
+        state: "output-available",
+        input: { path: "assets/model.glb" },
+        output: { status: "failed", message: "Blender could not export the model" },
+      },
+    ],
+  };
+  const compact = displayChatMessages([prompt, toolMessage, question]);
+
+  expect(compact[1].parts).toMatchObject([
+    { toolCallId: "read", input: { path: "index.html" }, output: null },
+    { toolCallId: "edit", input: { path: "index.html" }, output: null },
+    { toolCallId: "model", input: null, output: { status: "ready" } },
+    { toolCallId: "failed-model", input: { path: "assets/model.glb" }, output: { status: "failed" } },
+  ]);
+  expect(compact[1].parts[1]).not.toHaveProperty("input.content");
+  expect(compact[2]).toEqual(question);
+  expect(gamePreviewRevision(compact)).toBe("model");
+  expect(gamePreviewRevision([...compact, prompt])).toBe("model");
+  expect(gamePreviewRevision([prompt, question])).toBeUndefined();
+  await expect(validateUIMessages({ messages: JSON.parse(JSON.stringify(compact)) })).resolves.toHaveLength(3);
+});

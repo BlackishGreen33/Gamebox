@@ -4,7 +4,6 @@ import { randomUUID } from "node:crypto";
 
 import { auth } from "@clerk/nextjs/server";
 import * as Sentry from "@sentry/nextjs";
-import { generateText } from "ai";
 import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
@@ -16,60 +15,9 @@ import { authorizeGame } from "@/libs/games/authorize";
 import { readGameChatOptions } from "@/libs/games/chat-options";
 import { endGameChatSession } from "@/libs/games/chat-session";
 import { generateMessageId } from "@/libs/games/messages";
-import { getGameModel, getGameModelId } from "@/libs/games/models";
+import { getGameModelId } from "@/libs/games/models";
 import { truncateTitle } from "@/libs/games/title";
 import { describeError, elapsed } from "@/libs/observability";
-
-/**
- * Names a game after the prompt it was created from.
- *
- * This runs before navigation. Fall back to the prompt if the model is slow,
- * unavailable, or returns no title.
- */
-async function generateTitle(prompt: string) {
-  const startedAt = performance.now();
-
-  try {
-    const { text } = await generateText({
-      model: getGameModel(),
-      instructions:
-        "You name games from the prompt that created them. Reply with a title " +
-        "of at most four words in title case. No quotes, no punctuation at the " +
-        "end, no explanation — the title only.",
-      prompt,
-      abortSignal: AbortSignal.timeout(8000),
-      maxRetries: 0,
-    });
-
-    // Models like to wrap a bare title in quotes even when told not to.
-    const title = text.trim().replace(/^["'“”]+|["'“”]+$/g, "");
-
-    if (!title) {
-      // The call came back, so this is the model answering with nothing rather
-      // than the model being unreachable — a different failure from the catch
-      // below, and one only a log would ever show.
-      Sentry.logger.warn("Title model returned nothing usable", {
-        "gen_ai.operation.name": "generate_content",
-        "gen_ai.request.model": getGameModelId(),
-        duration_ms: elapsed(startedAt),
-      });
-    }
-
-    return title || truncateTitle(prompt);
-  } catch (error) {
-    // Swallowed on purpose — an awkward title beats a failed create — but
-    // swallowed silently this is invisible, and a title model that is down
-    // looks from the outside like a product that stopped naming games.
-    Sentry.logger.warn("Title generation failed, falling back to the prompt", {
-      "gen_ai.operation.name": "generate_content",
-      "gen_ai.request.model": getGameModelId(),
-      "exception.type": error instanceof Error ? error.name : typeof error,
-      duration_ms: elapsed(startedAt),
-    });
-
-    return truncateTitle(prompt);
-  }
-}
 
 /**
  * Creates a game from the composer prompt, scopes it to the caller's active
@@ -143,13 +91,12 @@ export async function createGame(prompt: string, mode = "auto", attachment?: For
     }
   }
 
-  const title = gameboxMode === "chat" || gameboxMode === "plan" ? trimmedPrompt : await generateTitle(trimmedPrompt);
   try {
     await db.insert(games).values({
       id,
       orgId,
       sandboxId: gameSandbox?.id,
-      title: truncateTitle(title),
+      title: truncateTitle(trimmedPrompt.replace(/\s+/g, " ")),
       messages: [
         {
           id: generateMessageId(),
@@ -192,7 +139,7 @@ export async function createGame(prompt: string, mode = "auto", attachment?: For
 }
 
 export async function uploadGameAsset(gameId: string, form: FormData) {
-  await authorizeGame(gameId, "uploadGameAsset");
+  await authorizeGame(gameId, "uploadGameAsset", { id: games.id });
   if (!(form instanceof FormData)) return { error: "invalidAsset" } as const;
   const file = form.get("asset");
   if (!(file instanceof File)) return { error: "invalidAsset" } as const;
@@ -212,8 +159,8 @@ export async function uploadGameAsset(gameId: string, form: FormData) {
 /**
  * Renames a game.
  *
- * The title is the game's only editable field, and the same length cap the
- * generated ones get applies here — the sidebar and the game header both render
+ * The title is the game's only editable field, and the initial length cap
+ * also applies here — the sidebar and the game header both render
  * it in one line, and neither is a place to discover that a title was pasted
  * from a document.
  *
@@ -222,7 +169,7 @@ export async function uploadGameAsset(gameId: string, form: FormData) {
  * and neither wants a failure it can act on.
  */
 export async function renameGame(gameId: string, title: string) {
-  const { game, orgId } = await authorizeGame(gameId, "renameGame");
+  const { game, orgId } = await authorizeGame(gameId, "renameGame", { title: games.title });
 
   const trimmed = typeof title === "string" ? truncateTitle(title.trim()) : "";
 
@@ -281,7 +228,7 @@ export async function renameGame(gameId: string, title: string) {
  */
 export async function deleteGame(gameId: string, returnHome: boolean) {
   const startedAt = performance.now();
-  const { game, userId, orgId } = await authorizeGame(gameId, "deleteGame");
+  const { game, userId, orgId } = await authorizeGame(gameId, "deleteGame", { sandboxId: games.sandboxId });
 
   await endGameChatSession(gameId);
 

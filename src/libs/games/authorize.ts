@@ -2,8 +2,8 @@ import "server-only";
 
 import { auth } from "@clerk/nextjs/server";
 import * as Sentry from "@sentry/nextjs";
+import type { SelectedFields } from "drizzle-orm/pg-core";
 
-import type { Game } from "@/libs/db";
 import { getGame } from "@/libs/games/queries";
 
 /**
@@ -15,13 +15,9 @@ import { getGame } from "@/libs/games/queries";
  * a game's thread — and the actions that rename or delete a game, because
  * "signed in" is not the same as "entitled to this game" for any of them.
  *
- * Returns the row as well as the identity, so callers that need what is on it
- * (the sandbox a delete has to take with it) don't read it twice.
+ * Returns the requested game fields along with the caller's identity.
  */
-export async function authorizeGame(
-  gameId: string,
-  action: string,
-): Promise<{ game: Game; userId: string; orgId: string }> {
+export async function authorizeGame<Fields extends SelectedFields>(gameId: string, action: string, fields: Fields) {
   const { userId, orgId } = await auth();
 
   // These two rejections are the app's authorization boundary, and a boundary
@@ -42,7 +38,7 @@ export async function authorizeGame(
 
   // Also the ownership check — `getGame` only resolves games belonging to the
   // caller's active organization.
-  const game = await getGame(gameId);
+  const game = await getGame(gameId, fields);
 
   if (!game) {
     Sentry.logger.warn(Sentry.logger.fmt`Rejected ${action} for game ${gameId} the caller cannot see`, {

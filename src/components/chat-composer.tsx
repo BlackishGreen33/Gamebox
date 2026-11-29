@@ -19,6 +19,7 @@ export function ChatComposer({
   onStop,
   streaming = false,
   disabled = false,
+  sendDisabled = false,
   placeholder,
   pendingLabel,
   inputRef,
@@ -32,6 +33,7 @@ export function ChatComposer({
   /** A turn is in flight, so the submit button becomes a stop button. */
   streaming?: boolean;
   disabled?: boolean;
+  sendDisabled?: boolean;
   placeholder?: string;
   pendingLabel?: string;
   inputRef?: Ref<HTMLTextAreaElement>;
@@ -48,7 +50,7 @@ export function ChatComposer({
   const fileInput = useRef<HTMLInputElement>(null);
   const locked = disabled || submitting;
   const prompt = value.trim();
-  const canSubmit = prompt.length > 0 && !locked && !fileError;
+  const canSubmit = prompt.length > 0 && !locked && !sendDisabled && !streaming && !fileError;
   // Stop replaces send rather than sitting beside it, so the one button in the
   // corner always drives the turn: start it, then end it.
   const canStop = streaming && Boolean(onStop);

@@ -37,16 +37,23 @@ const frameStatus = z.object({
  * would hold the whole chat behind it. So the panel mounts first and asks for
  * the url itself.
  *
- * When a turn finishes, `revision` advances so the preview can show any files
- * the agent edited. A conversation can also finish a turn without game files.
+ * `revision` identifies the latest game file edit in the conversation.
  *
  * Mounted under a `key` of the game id, so switching games remounts this with
  * fresh state instead of showing the previous game while the new url loads.
  */
-export function ChatPreview({ gameId, revision, enabled }: { gameId: string; revision: number; enabled: boolean }) {
+export function ChatPreview({
+  gameId,
+  revision,
+  visible,
+}: {
+  gameId: string;
+  revision: string | undefined;
+  visible: boolean;
+}) {
   const { locale, messages } = useI18n();
   const { preview } = messages;
-  const { data, error, isFetching, refetch } = useGamePreview(gameId, revision, enabled);
+  const { data, error, isFetching, refetch } = useGamePreview(gameId, revision, visible);
   const [lastPreview, setLastPreview] = useState<typeof data>();
   if (data && data !== lastPreview) {
     setLastPreview(data);
@@ -63,15 +70,15 @@ export function ChatPreview({ gameId, revision, enabled }: { gameId: string; rev
 
     Sentry.logger.error(Sentry.logger.fmt`Preview unavailable for game ${gameId}`, {
       "game.id": gameId,
-      "game.revision": revision,
+      "game.revision": revision ?? "initial",
       "exception.message": error.message,
-      "preview.first_load": revision === 0,
+      "preview.first_load": !lastPreview,
     });
-  }, [error, gameId, revision]);
+  }, [error, gameId, lastPreview, revision]);
 
   useEffect(() => {
     const frame = frameRef.current;
-    if (!ready || !frame || !frameKey) return;
+    if (!visible || !ready || !frame || !frameKey) return;
 
     const { origin, hostname } = new URL(ready.url);
     const key = frameKey;
@@ -105,7 +112,7 @@ export function ChatPreview({ gameId, revision, enabled }: { gameId: string; rev
       const redactPreview = (value: string) => value.replaceAll(hostname, "[preview]").replace(/[?#][^\s)'"]*/g, "");
       const attributes: Record<string, string | number | boolean> = {
         "game.id": gameId,
-        "game.revision": ready.revision,
+        "game.revision": ready.revision ?? "initial",
         "exception.message": redactPreview(frameError.message),
       };
 
@@ -130,7 +137,7 @@ export function ChatPreview({ gameId, revision, enabled }: { gameId: string; rev
       clearInterval(timer);
       clearTimeout(timeout);
     };
-  }, [ready, gameId, frameKey]);
+  }, [ready, gameId, frameKey, visible]);
 
   const frameHealth = health?.key === frameKey ? health?.status : undefined;
   const httpStatus = isAxiosError(error?.cause) ? error.cause.response?.status : undefined;

@@ -1,9 +1,19 @@
 import "server-only";
 
 import * as Sentry from "@sentry/nextjs";
-import { runs, sessions } from "@trigger.dev/sdk";
+import { auth as triggerAuth, runs, sessions } from "@trigger.dev/sdk";
 
 import { describeError } from "@/libs/observability";
+
+export function createSessionToken(chatId: string) {
+  return triggerAuth.createPublicToken({
+    scopes: {
+      read: { sessions: chatId },
+      write: { sessions: chatId },
+    },
+    expirationTime: "1h",
+  });
+}
 
 /**
  * Ends a game's chat session and whatever run it has going.

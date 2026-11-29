@@ -1,9 +1,73 @@
-import { getToolName, isToolUIPart, type UIMessage } from "ai";
+import { type DynamicToolUIPart, getToolName, isToolUIPart, type ToolUIPart, type UIMessage } from "ai";
 import { z } from "zod";
 
 import { readGameChatOptions } from "@/libs/games/chat-options";
 
 export const ASK_PLAYER = "ask_player";
+
+export function toolCallPath(input: unknown) {
+  return typeof input === "object" && input !== null && "path" in input && typeof input.path === "string" && input.path
+    ? input.path
+    : undefined;
+}
+
+export function toolResultStatus(part: ToolUIPart | DynamicToolUIPart) {
+  const output = part.state === "output-available" ? part.output : undefined;
+  return output && typeof output === "object" && "status" in output && typeof output.status === "string"
+    ? output.status
+    : undefined;
+}
+
+/** The browser renders text, file activity and questions. The agent reads full history from Neon. */
+export function displayChatMessages(messages: UIMessage[]): UIMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    parts: message.parts.flatMap((part): UIMessage["parts"] => {
+      if (part.type === "text") return [{ type: "text", text: part.text, state: part.state }];
+      if (!isToolUIPart(part)) return [];
+      if (getToolName(part) === ASK_PLAYER) return [part];
+
+      const path = toolCallPath(part.input);
+      const summary = {
+        ...part,
+        input: path === undefined ? null : { path },
+        rawInput: undefined,
+        callProviderMetadata: undefined,
+        resultProviderMetadata: undefined,
+        toolMetadata: undefined,
+      };
+      const status = toolResultStatus(part);
+      return [summary.state === "output-available" ? { ...summary, output: status ? { status } : null } : summary];
+    }),
+  }));
+}
+
+export function gamePreviewRevision(messages: UIMessage[]) {
+  let firstFileRead: string | undefined;
+  let latestFileEdit: string | undefined;
+  for (const { parts } of messages) {
+    for (const part of parts) {
+      if (!isToolUIPart(part) || part.state !== "output-available") continue;
+
+      switch (getToolName(part)) {
+        case "write_file":
+        case "replace_text":
+        case "delete_file":
+          latestFileEdit = part.toolCallId;
+          break;
+        case "create_blender_asset":
+        case "optimize_blender_asset":
+          if (toolResultStatus(part) === "ready") latestFileEdit = part.toolCallId;
+          break;
+        case "read_file":
+        case "list_files":
+          firstFileRead ??= part.toolCallId;
+          break;
+      }
+    }
+  }
+  return latestFileEdit ?? firstFileRead;
+}
 
 const turnOutcome = z.enum(["idle", "stopped", "turnFailed"]);
 type TurnOutcome = z.infer<typeof turnOutcome>;

@@ -8,10 +8,10 @@ function subscribe(onChange: () => void) {
   return () => query.removeEventListener("change", onChange);
 }
 
-export function useIsMobile() {
+export function useIsMobile(serverSnapshot = false) {
   return useSyncExternalStore(
     subscribe,
     () => window.matchMedia(MOBILE_QUERY).matches,
-    () => false,
+    () => serverSnapshot,
   );
 }

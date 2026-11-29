@@ -2,45 +2,86 @@
 
 import type { UIMessage } from "ai";
 import { Gamepad2Icon, MessageSquareIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
 import { MobileSidebarTrigger } from "@/components/app-sidebar";
-import { ChatPreview } from "@/components/chat-preview";
 import { ChatThread } from "@/components/chat-thread";
 import { GameMenu } from "@/components/game-menu";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { Spinner } from "@/components/ui/spinner";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { gamePreviewRevision } from "@/libs/games/chat-delivery";
 import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
+
+const ChatPreview = dynamic(() => import("@/components/chat-preview").then((module) => module.ChatPreview), {
+  ssr: false,
+  loading: PreviewLoading,
+});
+
+function PreviewLoading() {
+  const { messages } = useI18n();
+
+  return (
+    <div
+      role="status"
+      className="flex h-full items-center justify-center gap-2 bg-muted/25 text-sm text-muted-foreground"
+    >
+      <Spinner aria-hidden />
+      {messages.preview.starting}
+    </div>
+  );
+}
 
 export function GameChat({
   gameId,
   title,
   credits,
   initialMessages,
-  sandboxId,
+  hasPreview,
 }: {
   gameId: string;
   title: string;
   credits: bigint | null;
   initialMessages: UIMessage[];
-  sandboxId: string | null;
+  hasPreview: boolean;
 }) {
   const {
     messages: { preview },
   } = useI18n();
-  const mobile = useIsMobile();
+  const mobile = useIsMobile(true);
   const [view, setView] = useState<"chat" | "preview">("chat");
   const [previewOpen, setPreviewOpen] = useState(true);
-  const [previewRevision, setPreviewRevision] = useState(0);
+  const [previewActivated, setPreviewActivated] = useState(false);
+  const [previewState, setPreviewState] = useState(() => ({
+    available: hasPreview,
+    revision: gamePreviewRevision(initialMessages),
+  }));
   const router = useRouter();
   const metered = credits !== null;
+  const previewVisible = mobile ? view === "preview" : previewOpen;
+  if (previewVisible && previewState.available && !previewActivated) {
+    setPreviewActivated(true);
+  }
+
+  const handleRestore = useCallback((messages: UIMessage[], available: boolean) => {
+    const revision = gamePreviewRevision(messages);
+    setPreviewState((current) =>
+      current.available === available && current.revision === revision ? current : { available, revision },
+    );
+  }, []);
 
   const handleTurnComplete = useCallback(
-    (previewChanged: boolean) => {
-      if (previewChanged) setPreviewRevision((revision) => revision + 1);
+    (messages: UIMessage[]) => {
+      const revision = gamePreviewRevision(messages);
+      if (revision) {
+        setPreviewState((current) =>
+          current.available && current.revision === revision ? current : { available: true, revision },
+        );
+      }
       if (metered) router.refresh();
     },
     [metered, router],
@@ -106,7 +147,11 @@ export function GameChat({
           )}
         >
           <ResizablePanel defaultSize="40" minSize="25" className="min-w-0">
-            <ChatThread {...{ gameId, title, credits, initialMessages }} onTurnComplete={handleTurnComplete} />
+            <ChatThread
+              {...{ gameId, title, credits, initialMessages }}
+              onRestore={handleRestore}
+              onTurnComplete={handleTurnComplete}
+            />
           </ResizablePanel>
           <ResizableHandle
             withHandle
@@ -114,11 +159,14 @@ export function GameChat({
             className={cn("max-md:hidden", !previewOpen && "hidden")}
           />
           <ResizablePanel id="game-preview-panel" defaultSize="60" minSize="30" className="min-w-0">
-            <ChatPreview
-              gameId={gameId}
-              revision={previewRevision}
-              enabled={(mobile ? view === "preview" : previewOpen) && (sandboxId !== null || previewRevision > 0)}
-            />
+            {previewActivated && previewState.available ? (
+              <ChatPreview gameId={gameId} revision={previewState.revision} visible={previewVisible} />
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-3 bg-muted/25 p-6 text-center text-sm">
+                <Gamepad2Icon className="size-5 text-muted-foreground" aria-hidden />
+                <p className="text-muted-foreground">{preview.notReady}</p>
+              </div>
+            )}
           </ResizablePanel>
         </ResizablePanelGroup>
       </div>

@@ -45,12 +45,12 @@ test("language selection updates the page and survives reloads and auth navigati
   await expect(language).toHaveAttribute("lang", "en-US");
 });
 
-test("the preview route returns a private 404 without an active organization", async ({ request }) => {
-  const response = await request.get(`/api/games/${gameId}/preview`, {
-    maxRedirects: 0,
-  });
+for (const route of ["preview", "chat"]) {
+  test(`the ${route} route returns a private 404 without an active organization`, async ({ request }) => {
+    const response = await request.get(`/api/games/${gameId}/${route}`, { maxRedirects: 0 });
 
-  expect(response.status()).toBe(404);
-  expect(response.headers()["cache-control"]).toBe("private, no-store");
-  expect(await response.json()).toEqual({ error: "Game not found" });
-});
+    expect(response.status()).toBe(404);
+    expect(response.headers()["cache-control"]).toBe("private, no-store");
+    expect(await response.json()).toEqual({ error: "Game not found" });
+  });
+}

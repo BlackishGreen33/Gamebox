@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { handle } from "hono/vercel";
 
 import { PREVIEW_PORT, PREVIEW_URL_TTL_SECONDS, startGameServer } from "@/libs/daytona/utils";
+import { games } from "@/libs/db";
 import { getGame } from "@/libs/games/queries";
 import { elapsed } from "@/libs/observability";
 
@@ -34,7 +35,7 @@ const preview = new Hono().get("/api/games/:id/preview", async (c) => {
     "game.id": id,
   });
 
-  const game = await getGame(id);
+  const game = await getGame(id, { sandboxId: games.sandboxId });
 
   // Deliberately indistinguishable from another org's game, so the log is the
   // only place the difference is recorded — and the one place a player stuck on

@@ -1,14 +1,13 @@
 "use client";
 
-import { CoinsIcon, MessageSquareIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
+import { CoinsIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { GameMenu } from "@/components/game-menu";
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Sidebar,
   SidebarContent,
@@ -29,6 +28,10 @@ import { formatCredits } from "@/libs/billing/format";
 import type { Game } from "@/libs/db/schema";
 import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
+
+const ConversationSearch = dynamic(() =>
+  import("@/components/conversation-search").then((module) => module.ConversationSearch),
+);
 
 export function MobileSidebarTrigger({ className }: { className?: string }) {
   const { messages } = useI18n();
@@ -52,6 +55,10 @@ export function AppSidebar({
   const { sidebar } = messages;
   const [searchOpen, setSearchOpen] = useState(false);
   const closeMobile = () => setOpenMobile(false);
+  const recentTargets = games
+    .slice(0, 3)
+    .filter(({ id }) => pathname !== `/games/${id}`)
+    .slice(0, 2);
 
   useEffect(() => {
     function handleSearch(event: KeyboardEvent) {
@@ -106,6 +113,8 @@ export function AppSidebar({
                   aria-expanded={searchOpen}
                   className="pointer-coarse:min-h-11"
                   onClick={() => setSearchOpen(true)}
+                  onPointerEnter={warmSearch}
+                  onFocus={warmSearch}
                 >
                   <SearchIcon />
                   <span>{sidebar.search}</span>
@@ -126,10 +135,11 @@ export function AppSidebar({
                         isActive={pathname === `/games/${game.id}`}
                         className="pr-8 pointer-coarse:min-h-11"
                         render={
-                          <Link
+                          <ConversationLink
                             href={`/games/${game.id}`}
                             onNavigate={closeMobile}
                             aria-current={pathname === `/games/${game.id}` ? "page" : undefined}
+                            eager={recentTargets.some(({ id }) => id === game.id)}
                           />
                         }
                       >
@@ -153,6 +163,7 @@ export function AppSidebar({
                   render={
                     <Link
                       href="/billing"
+                      prefetch={false}
                       onNavigate={closeMobile}
                       aria-current={pathname === "/billing" ? "page" : undefined}
                     />
@@ -172,6 +183,7 @@ export function AppSidebar({
                 render={
                   <Link
                     href="/settings"
+                    prefetch={pathname !== "/settings"}
                     onNavigate={closeMobile}
                     aria-current={pathname === "/settings" ? "page" : undefined}
                   />
@@ -185,32 +197,46 @@ export function AppSidebar({
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
-        <DialogContent closeLabel={messages.close} className="top-[min(24%,10rem)] translate-y-0 gap-2 p-2 sm:max-w-md">
-          <DialogTitle className="px-2 pt-3 pr-10 pb-1">{sidebar.search}</DialogTitle>
-          <Command>
-            <CommandInput aria-label={sidebar.search} placeholder={sidebar.searchPlaceholder} />
-            <CommandList label={sidebar.recents}>
-              <CommandEmpty>{games.length ? sidebar.searchEmpty : sidebar.empty}</CommandEmpty>
-              {games.map(({ id, title }) => (
-                <CommandItem
-                  key={id}
-                  value={id}
-                  keywords={[title]}
-                  onSelect={() => {
-                    setSearchOpen(false);
-                    closeMobile();
-                    router.push(`/games/${id}`);
-                  }}
-                >
-                  <MessageSquareIcon aria-hidden />
-                  <span className="truncate">{title}</span>
-                </CommandItem>
-              ))}
-            </CommandList>
-          </Command>
-        </DialogContent>
-      </Dialog>
+      {searchOpen && (
+        <ConversationSearch
+          games={games}
+          onOpenChange={setSearchOpen}
+          onSelect={(id) => {
+            setSearchOpen(false);
+            closeMobile();
+            router.push(`/games/${id}`);
+          }}
+        />
+      )}
     </>
   );
+}
+
+function warmSearch() {
+  void import("@/components/conversation-search");
+}
+
+function ConversationLink({ eager, children, ...props }: React.ComponentProps<typeof Link> & { eager: boolean }) {
+  const [hasIntent, setHasIntent] = useState(false);
+  const warm = () => setHasIntent(true);
+
+  return (
+    <Link
+      {...props}
+      prefetch={props["aria-current"] === "page" ? false : eager || hasIntent ? true : "auto"}
+      onMouseEnter={warm}
+      onFocus={warm}
+      onTouchStart={warm}
+    >
+      {children}
+      <ConversationLinkPending />
+    </Link>
+  );
+}
+
+function ConversationLinkPending() {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary motion-safe:animate-pulse" />
+  ) : null;
 }

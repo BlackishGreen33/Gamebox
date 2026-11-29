@@ -1,11 +1,11 @@
 import { PgDialect } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { auth, select, where, limit, startGameServer, getSignedPreviewUrl } = vi.hoisted(() => ({
+const { auth, select, where, execute, startGameServer, getSignedPreviewUrl } = vi.hoisted(() => ({
   auth: vi.fn(),
   select: vi.fn(),
   where: vi.fn(),
-  limit: vi.fn(),
+  execute: vi.fn(),
   startGameServer: vi.fn(),
   getSignedPreviewUrl: vi.fn(),
 }));
@@ -40,10 +40,9 @@ function preview(id = gameId) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  auth.mockResolvedValue({ orgId });
-  select.mockReturnValue({ from: () => ({ where }) });
-  where.mockReturnValue({ limit });
-  limit.mockResolvedValue([{ sandboxId }]);
+  auth.mockResolvedValue({ userId: "user_gamebox_test", orgId });
+  select.mockReturnValue({ from: () => ({ where, execute }) });
+  execute.mockResolvedValue([{ sandboxId }]);
   startGameServer.mockResolvedValue({ sandbox: { getSignedPreviewUrl } });
   getSignedPreviewUrl.mockResolvedValue({ url });
 });
@@ -63,7 +62,7 @@ describe("GET /api/games/:id/preview", () => {
   });
 
   it("returns 404 if the game is absent from the active organization", async () => {
-    limit.mockResolvedValue([]);
+    execute.mockResolvedValue([]);
 
     const response = await preview();
 
@@ -77,7 +76,7 @@ describe("GET /api/games/:id/preview", () => {
   });
 
   it("returns 409 until the sandbox exists", async () => {
-    limit.mockResolvedValue([{ sandboxId: null }]);
+    execute.mockResolvedValue([{ sandboxId: null }]);
 
     const response = await preview();
 

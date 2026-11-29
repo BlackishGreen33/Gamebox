@@ -2,14 +2,15 @@ import "server-only";
 
 import { auth } from "@clerk/nextjs/server";
 import { and, desc, eq } from "drizzle-orm";
+import type { SelectedFields } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
-import { db, type Game, games } from "@/libs/db";
+import { db, games } from "@/libs/db";
 
 /**
  * Games belonging to the caller's active organization, newest first.
  */
-export async function listGames(): Promise<Pick<Game, "id" | "title">[]> {
+export async function listGames() {
   const { orgId } = await auth();
 
   // Every game is owned by an org, so without an active one there is nothing
@@ -30,21 +31,17 @@ export async function listGames(): Promise<Pick<Game, "id" | "title">[]> {
 const gameId = z.guid();
 
 /**
- * A single game, or `undefined` when it doesn't exist or belongs to another
- * organization.
+ * The requested fields of a game belonging to the caller's active organization.
  */
-export async function getGame(id: string): Promise<Game | undefined> {
-  const { orgId } = await auth();
+export async function getGame<Fields extends SelectedFields>(id: string, fields: Fields) {
+  const { userId, orgId } = await auth();
 
-  if (!orgId || !gameId.safeParse(id).success) {
+  if (!userId || !orgId || !gameId.safeParse(id).success) {
     return undefined;
   }
 
-  const [game] = await db
-    .select()
-    .from(games)
-    .where(and(eq(games.id, id), eq(games.orgId, orgId)))
-    .limit(1);
-
+  const query = db.select(fields).from(games);
+  query.where(and(eq(games.id, id), eq(games.orgId, orgId)));
+  const [game] = await query.execute();
   return game;
 }
