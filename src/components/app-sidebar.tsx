@@ -228,15 +228,21 @@ function ConversationLink({ eager, children, ...props }: React.ComponentProps<ty
       onFocus={warm}
       onTouchStart={warm}
     >
-      {children}
       <ConversationLinkPending />
+      {children}
     </Link>
   );
 }
 
 function ConversationLinkPending() {
   const { pending } = useLinkStatus();
-  return pending ? (
-    <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary motion-safe:animate-pulse" />
-  ) : null;
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute top-1/2 right-8 size-1.5 -translate-y-1/2 rounded-full bg-primary",
+        pending ? "opacity-100 transition-opacity delay-150 duration-150 motion-reduce:duration-0" : "opacity-0",
+      )}
+    />
+  );
 }

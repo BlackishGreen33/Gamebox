@@ -275,7 +275,7 @@ export function ChatThread({
           {status}
         </p>
         <div className="empty:hidden">
-          {status && (
+          {status && phase !== "checking" && (
             <div className="flex items-start gap-2.5 rounded-lg border bg-card px-3 py-2.5 text-sm">
               {phase === "waitingForWorker" || phase === "queued" ? (
                 <Clock3Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -326,16 +326,23 @@ export function ChatThread({
           </p>
         )}
         {messages.some((message) => message.role === "user") && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 self-end px-1.5 text-xs text-muted-foreground pointer-coarse:min-h-11"
-            onClick={downloadConversation}
-          >
-            <DownloadIcon />
-            {chat.export}
-          </Button>
+          <div className="flex items-center gap-2">
+            {phase === "checking" && (
+              <span aria-hidden className="min-w-0 truncate text-xs text-muted-foreground">
+                {chat.checking}
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="ml-auto h-7 px-1.5 text-xs text-muted-foreground pointer-coarse:min-h-11"
+              onClick={downloadConversation}
+            >
+              <DownloadIcon />
+              {chat.export}
+            </Button>
+          </div>
         )}
       </div>
     </div>
