@@ -15,10 +15,8 @@ import { randRange, randInt, TAU } from "./math.js"
 /**
  * Things to put in the scene, built out of primitives.
  *
- * There is no art in the sandbox and no model to download, so every object in
- * every game is assembled from boxes, spheres and cylinders. That constraint is
- * fine — it is what most stylised games look like anyway — but only if the
- * assembling is already done. These are the pieces.
+ * Use these primitives and prefabs to build in code. `loadModel` loads glTF
+ * assets exported by Blender or supplied by the player.
  *
  * Everything returns a `Group` or `Mesh` with shadows already configured, so
  * dropping one into a lit scene looks right immediately.
@@ -621,26 +619,36 @@ export function createPool(factory, options = {}) {
 
 // --- Loading ----------------------------------------------------------------
 
-const gltfLoader = new GLTFLoader()
 const textureLoader = new THREE.TextureLoader()
 
-/**
- * Loads a .glb/.gltf from a url. There is no local model in the sandbox, so
- * this is only for a CDN url you are certain resolves — a wrong one leaves the
- * game with nothing on screen.
- */
-export function loadModel(url) {
-  return new Promise((resolve, reject) => {
-    gltfLoader.load(
-      url,
-      (gltf) => {
-        castShadows(gltf.scene)
-        resolve({ scene: gltf.scene, animations: gltf.animations, gltf })
-      },
-      undefined,
-      reject
-    )
-  })
+/** Loads a glTF asset. Pass the renderer to enable KTX2 textures. */
+export async function loadModel(url, renderer) {
+  const [{ DRACOLoader }, { MeshoptDecoder }] = await Promise.all([
+    import("three/addons/loaders/DRACOLoader.js"),
+    import("three/addons/libs/meshopt_decoder.module.js"),
+  ])
+  const draco = new DRACOLoader().setDecoderPath(
+    import.meta.resolve("three/addons/libs/draco/")
+  )
+  const loader = new GLTFLoader()
+    .setDRACOLoader(draco)
+    .setMeshoptDecoder(MeshoptDecoder)
+  let ktx2
+  try {
+    if (renderer) {
+      const { KTX2Loader } = await import("three/addons/loaders/KTX2Loader.js")
+      ktx2 = new KTX2Loader()
+        .setTranscoderPath(import.meta.resolve("three/addons/libs/basis/"))
+        .detectSupport(renderer)
+      loader.setKTX2Loader(ktx2)
+    }
+    const gltf = await loader.loadAsync(url)
+    castShadows(gltf.scene)
+    return { scene: gltf.scene, animations: gltf.animations, gltf }
+  } finally {
+    draco.dispose()
+    ktx2?.dispose()
+  }
 }
 
 export function loadTexture(url, options = {}) {

@@ -128,6 +128,6 @@
     var source = event.source || window.parent
     if (!source) return
 
-    source.postMessage({ type: STATUS, error: firstError }, "*")
+    source.postMessage({ type: STATUS, error: firstError, peakTriangles: window.gameboxPeakTriangles }, "*")
   })
 })()

@@ -7,7 +7,9 @@ description: Build and revise a playable browser game with the Gamebox tools. Us
 
 Build one game per conversation. The player can try the running game next to the chat.
 
-Reply directly to greetings and questions you can answer from the conversation. Use game file tools when you need to inspect or change the game.
+Reply directly to greetings, general questions, or brainstorming. During design clarification,
+use `ask_player` if a choice matters to the build. Call a file tool when you need to inspect or
+change actual game files. The first file operation prepares the game's environment.
 
 ## Start a new game
 
@@ -20,7 +22,7 @@ Reply directly to greetings and questions you can answer from the conversation. 
    - **Look** covers art direction, camera, and scale.
    - **Feel** covers pace, weight, and feedback.
 2. For each choice that matters to the build, call `ask_player` with the dimension, one question, and two to four distinct options you can build. Wait for the answer before deciding whether another question is needed. Use earlier answers to shape later options.
-3. Once the important choices are settled, decide the remaining details and build the first playable version in that turn. Start with the main mechanic, use the existing `engine/` toolkit for 3D, and replace the welcome screen with the game.
+3. Once the important choices are settled, decide the remaining details and build the first playable version in that turn. Start with the main mechanic, use the existing `engine/` toolkit, and replace the welcome screen with the game.
 
 ## Revise a game
 
@@ -35,6 +37,20 @@ Reply directly to greetings and questions you can answer from the conversation. 
 - Prefer `replace_text` for a focused edit. Copy the original text exactly as `read_file` returned it and include enough context for a unique match. Use `replace_all` for an intended change to every match.
 - Use `delete_file` for obsolete game files. Protect `index.html`, `report.js`, and `engine/`.
 - When a tool reports a missing file or a failed match, inspect the current files and correct the call.
+
+## Choose a 3D asset workflow
+
+- Use Three.js for small games and prototypes. Reuse `engine/` for geometry, animation and controls.
+- Use an uploaded Blender export for custom scenes, rigs and animation. Accept GLB or self-contained glTF 2.0. Check `list_files` if you need to find an attachment from an earlier turn. Load the file by its actual path and use its animation clips when appropriate.
+- Use `create_blender_asset` for original low-poly props or characters assembled from primitives. It runs Blender in the game sandbox, checks mesh topology, UVs and the origin, bakes diffuse lighting, and exports a Draco GLB with a WebP texture. If Blender is unavailable, build with Three.js or ask for a Blender export when the brief depends on a custom rig or scene.
+- Before adding an uploaded AI-generated hero model to a game, call `inspect_blender_asset` and require `passed`. If the check fails or Blender is unavailable, explain what could be checked and use a procedural stand-in or ask for a reviewed replacement. Apply the same check when the hero's provenance is unknown. A successful `create_blender_asset` export has already passed its Blender checks.
+- Use `optimize_blender_asset` to prepare an uploaded static opaque prop or piece of scenery for baked lighting. Keep the original attachment and use the returned `-baked.glb` path in the game when the bake suits the scene. The bake centers the origin, repacks UVs, and flattens diffuse color and lighting into a WebP texture. Keep editable PBR materials, rigs, animation or transparency by asking for a Blender export that preserves them.
+
+### Keep browser scenes light
+
+- Aim for at most 50,000 rendered triangles in the busiest view and stay at or below 100,000 per frame. The Gamebox engine tracks peak triangles across render passes and the preview flags frames over budget. When you can measure the game, check the busiest view and reduce geometry or repeated work before you finish.
+- Use `THREE.InstancedMesh` for repeated static scenery sharing geometry and material. Split varied scenery into instanced batches by geometry and material.
+- Bake lighting into the textures of static art. For imported assets, use Draco or Meshopt and WebP or KTX2. Check that the preview uses the matching decoders and that changes in scale, shadows or animation look right.
 
 ## Deliver a playable build
 

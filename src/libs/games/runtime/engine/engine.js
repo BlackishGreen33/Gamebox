@@ -51,6 +51,7 @@ export function createEngine(options = {}) {
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = toneMapping
   renderer.toneMappingExposure = exposure
+  renderer.info.autoReset = false
 
   if (shadows) {
     renderer.shadowMap.enabled = true
@@ -95,6 +96,15 @@ export function createEngine(options = {}) {
   // is in play. Anything with `.render()` and `.setSize()` can stand in.
   let renderTarget = { render: () => renderer.render(scene, camera) }
 
+  function renderFrame() {
+    renderer.info.reset()
+    renderTarget.render()
+    window.gameboxPeakTriangles = Math.max(
+      window.gameboxPeakTriangles ?? 0,
+      renderer.info.render.triangles
+    )
+  }
+
   const size = { width: 1, height: 1 }
 
   function resize() {
@@ -125,7 +135,7 @@ export function createEngine(options = {}) {
   function tick() {
     const raw = clock.getDelta()
     if (paused) {
-      renderTarget.render()
+      renderFrame()
       return
     }
 
@@ -144,7 +154,7 @@ export function createEngine(options = {}) {
     for (const fn of updates) fn(dt, elapsed)
     for (const fn of lateUpdates) fn(dt, elapsed)
 
-    renderTarget.render()
+    renderFrame()
   }
 
   function onVisibility() {

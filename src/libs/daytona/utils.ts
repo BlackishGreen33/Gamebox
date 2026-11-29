@@ -16,22 +16,16 @@ import { describeError, elapsed, logger } from "@/libs/observability";
 export const GAME_DIR = "/home/daytona/game";
 
 /**
- * Creates the Daytona sandbox a game is built in and records it on the game.
- *
- * The sandbox starts seeded with the files in `@/libs/games/runtime`, one of
- * which is a placeholder page, so the game has something servable from its
- * very first moment, before the agent has written any code.
- *
- * The sandbox id is saved last: a row with a `sandboxId` therefore always names
- * a sandbox that exists and is seeded, and a crash in between leaks an unused
- * sandbox rather than pointing the game at a half-built one.
+ * Prepares a sandbox before publishing its ID to the workspace.
  */
-async function createGameSandbox(gameId: string): Promise<{ sandbox: Sandbox }> {
+export async function seedGameSandbox(gameId: string): Promise<Sandbox> {
   const startedAt = performance.now();
   const { folders, files } = await readRuntimeFiles(GAME_DIR);
 
-  const sandbox = await getDaytona().create({ labels: { gameId } });
-
+  const sandbox = await getDaytona().create({
+    labels: { gameId },
+    snapshot: process.env.DAYTONA_BLENDER_SNAPSHOT?.trim() || undefined,
+  });
   try {
     await sandbox.fs.createFolder(GAME_DIR, "755");
     for (const folder of folders) {
@@ -43,17 +37,6 @@ async function createGameSandbox(gameId: string): Promise<{ sandbox: Sandbox }> 
     throw error;
   }
 
-  const [linked] = await db
-    .update(games)
-    .set({ sandboxId: sandbox.id })
-    .where(and(eq(games.id, gameId), isNull(games.sandboxId)))
-    .returning({ id: games.id });
-
-  if (!linked) {
-    await discardUnlinkedSandbox(sandbox);
-    return getGameSandbox(gameId);
-  }
-
   logger.info(logger.fmt`Created sandbox for game ${gameId}`, {
     "game.id": gameId,
     "sandbox.id": sandbox.id,
@@ -62,10 +45,10 @@ async function createGameSandbox(gameId: string): Promise<{ sandbox: Sandbox }> 
     duration_ms: elapsed(startedAt),
   });
 
-  return { sandbox };
+  return sandbox;
 }
 
-async function discardUnlinkedSandbox(sandbox: Sandbox) {
+export async function discardUnlinkedSandbox(sandbox: Sandbox) {
   try {
     await sandbox.delete();
   } catch (error) {
@@ -76,7 +59,7 @@ async function discardUnlinkedSandbox(sandbox: Sandbox) {
 /**
  * Deletes every Daytona sandbox belonging to a game, and reports how many went.
  *
- * Sandboxes are found by the `gameId` label `createGameSandbox` puts on them
+ * Sandboxes are found by the `gameId` label `seedGameSandbox` puts on them
  * rather than by the id on the row, because the row is not a complete record of
  * them: the id is written last, so a crash in between leaves a sandbox that is
  * running and labelled and that nothing points at. A delete has to take those
@@ -159,7 +142,9 @@ export async function deleteGameSandboxes(gameId: string, sandboxId?: string | n
 
 /**
  * The game's sandbox, created if it has none and started if it was stopped.
- * Game file tools call this only when the agent needs the workspace.
+ *
+ * Game file tools call this when they need a filesystem. The sandbox is
+ * created on first use and restarted after it has been idle.
  */
 export async function getGameSandbox(gameId: string): Promise<{ sandbox: Sandbox }> {
   const [game] = await db.select({ sandboxId: games.sandboxId }).from(games).where(eq(games.id, gameId)).limit(1);
@@ -176,7 +161,16 @@ export async function getGameSandbox(gameId: string): Promise<{ sandbox: Sandbox
   }
 
   if (!game.sandboxId) {
-    return createGameSandbox(gameId);
+    const sandbox = await seedGameSandbox(gameId);
+    const [linked] = await db
+      .update(games)
+      .set({ sandboxId: sandbox.id })
+      .where(and(eq(games.id, gameId), isNull(games.sandboxId)))
+      .returning({ id: games.id });
+
+    if (linked) return { sandbox };
+    await discardUnlinkedSandbox(sandbox);
+    return getGameSandbox(gameId);
   }
 
   const sandbox = await getDaytona().get(game.sandboxId);

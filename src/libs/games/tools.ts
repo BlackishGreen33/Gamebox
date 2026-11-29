@@ -5,6 +5,8 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { GAME_DIR, getGameSandbox } from "@/libs/daytona/utils";
+import { blenderAsset, buildBlenderAsset, inspectBlenderAsset, optimizeBlenderAsset } from "@/libs/games/blender";
+import { gameAssetPath } from "@/libs/games/chat-options";
 import { describeError, elapsed, logger } from "@/libs/observability";
 
 // Every path the agent gives is resolved inside this directory, and the game
@@ -307,6 +309,24 @@ export function createGameTools(gameId: string) {
         }),
     }),
 
+    create_blender_asset: tool({
+      description:
+        "Generate a low-poly model from up to 64 primitives in Blender. Checks topology, UVs, and the ground-centered origin, bakes lighting, then exports a Draco-compressed GLB with a WebP texture under assets/. Use for custom characters, props, and scenery. On unavailable, use Three.js geometry or a player-supplied Blender export.",
+      inputSchema: blenderAsset,
+      execute: async (spec) => buildBlenderAsset(await sandbox(), spec),
+    }),
+    inspect_blender_asset: tool({
+      description:
+        "Check an uploaded hero model in Blender before using it. Reports triangle count, open or degenerate mesh geometry, missing or degenerate UVs, and whether its origin is near its ground center. Only passed means the check succeeded.",
+      inputSchema: z.object({ path: gameAssetPath }),
+      execute: async ({ path: assetPath }) => inspectBlenderAsset(await sandbox(), assetPath),
+    }),
+    optimize_blender_asset: tool({
+      description:
+        "Bake an uploaded static model into a separate ground-centered Draco GLB with a WebP lighting atlas. Keeps the original file and reports the copy's path on success. Use for opaque, lit props or scenery that can use baked lighting. Preserve rigged, animated, morph-target and transparent assets through the original Blender export workflow.",
+      inputSchema: z.object({ path: gameAssetPath }),
+      execute: async ({ path: assetPath }) => optimizeBlenderAsset(await sandbox(), assetPath),
+    }),
     ask_player: askPlayer,
   };
 }

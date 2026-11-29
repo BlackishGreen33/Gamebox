@@ -9,8 +9,8 @@ import { GAME_DIR, PREVIEW_PORT } from "@/libs/daytona/utils";
  */
 export const runtime = `# Where the game lives
 
-The first game file tool call sets up a Linux sandbox for this game. Later
-turns use the same sandbox and can read the files you saved.
+The first game file operation creates and seeds the Linux sandbox if needed.
+Later turns use the same sandbox and can read the files you already wrote.
 
 The game's source lives in ${GAME_DIR}. That directory is the game: nothing
 outside it is served, and nothing that isn't a file in it survives the turn.
@@ -24,7 +24,7 @@ A new sandbox is not empty. It starts with:
 
 - index.html — the page, carrying the import map described below.
 - style.css — a full-bleed canvas, no scrolling, no tap highlights.
-- welcome.js — the holding screen. Remove it and its <script> tag when you
+- welcome.js — the holding screen. Replace it and its <script> tag when you
   build the first playable version.
 - report.js — the error reporter. It catches whatever the page throws and hands
   it to the preview panel, which is how a game that fails to start says so
@@ -37,8 +37,8 @@ A new sandbox is not empty. It starts with:
 
 # How it reaches the player
 
-The preview panel starts the static file server on port ${PREVIEW_PORT} and
-loads the game in an iframe.
+The preview starts a static file server on port ${PREVIEW_PORT} against that
+directory when it is needed and loads it in an iframe. Gamebox manages the server.
 
 Files are served exactly as they are written, straight from disk, per request.
 There is no build step, no bundler, no transpiler and no package install, and
@@ -73,11 +73,10 @@ Any other library has to come from a CDN by full url, loaded by the page.
 
 # Assets
 
-Beyond three.js there is no art and no audio in the sandbox, so a path to an
-image you didn't create is a broken image. Build models out of geometry
-(engine/models.js has a shelf of them), draw textures to a canvas
-(engine/materials.js), and synthesise sound (engine/sound.js). Reach for a CDN
-url only when you are certain of it.
+The seed provides procedural models in engine/models.js, canvas textures in
+engine/materials.js, and synthesised sound in engine/sound.js. Gamebox stores
+uploaded glTF/GLB models and the files made by the Blender tools under assets/.
+Use the path returned by the upload or tool, prefixed with "./" in browser code.
 
 # Layout
 

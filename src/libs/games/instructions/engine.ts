@@ -161,7 +161,15 @@ Scale:
   Spawning a bullet per shot allocates, and the collection pause lands as a
   stutter exactly when the screen is busiest.
 
-loadModel(url) and loadTexture(url) exist for a CDN url you are sure of.
+Use models.loadModel("./assets/name.glb", game.renderer) for uploaded or generated
+assets. It returns { scene, animations, gltf }. A renderer is required for KTX2
+textures. If an older sandbox's engine only has loadModel(url), configure its
+GLTFLoader in game code: import DRACOLoader from three/addons/loaders/DRACOLoader.js,
+MeshoptDecoder from three/addons/libs/meshopt_decoder.module.js, and KTX2Loader
+from three/addons/loaders/KTX2Loader.js. Resolve the decoder directories
+three/addons/libs/draco/ and three/addons/libs/basis/ with import.meta.resolve().
+Use setDRACOLoader, setMeshoptDecoder and setKTX2Loader as needed, including
+KTX2Loader.detectSupport(renderer) before loading. Use named imports.
 
 ## materials — surfaces and textures drawn in code
 
