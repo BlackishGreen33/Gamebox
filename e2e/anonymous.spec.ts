@@ -17,10 +17,20 @@ test("language selection updates the page and survives reloads and auth navigati
 
   const language = page.locator("html");
   await expect(language).toHaveAttribute("lang", "en-US");
+  await page.getByRole("combobox", { name: "Language" }).focus();
+  const sameOrigin = "http://localhost:3100/**";
+  const requests: string[] = [];
+  await page.route(sameOrigin, (route) => {
+    requests.push(route.request().method());
+    return route.abort();
+  });
   await page.getByRole("combobox", { name: "Language" }).selectOption("zh-CN");
   await expect(language).toHaveAttribute("lang", "zh-CN");
   await expect(page).toHaveTitle("Gamebox | 用 AI 制作 3D 游戏");
+  await expect(page.getByRole("combobox", { name: "语言" })).toBeFocused();
+  expect(requests).toEqual([]);
 
+  await page.unroute(sameOrigin);
   await page.reload();
   const simplifiedSelector = page.getByRole("combobox", { name: "语言" });
   await expect(simplifiedSelector).toHaveValue("zh-CN");

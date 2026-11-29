@@ -1,10 +1,12 @@
+"use client";
+
 import Link from "next/link";
 
 import { LanguageSelector } from "@/components/language-selector";
-import { getI18n } from "@/libs/i18n/server";
+import { useI18n } from "@/libs/i18n/context";
 
-export default async function NotFound() {
-  const { messages } = await getI18n();
+export default function NotFound() {
+  const { messages } = useI18n();
 
   return (
     <div className="relative flex min-h-svh flex-col items-center justify-center gap-3 p-6">

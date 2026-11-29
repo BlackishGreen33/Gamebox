@@ -2,7 +2,7 @@
 
 import { EllipsisIcon, PencilLineIcon, Trash2Icon } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 
 import {
   AlertDialog,
@@ -58,6 +58,9 @@ export function GameMenu({ gameId, title, trigger }: { gameId: string; title: st
   const { messages } = useI18n();
   const { gameMenu } = messages;
   const pathname = usePathname();
+  const titleId = useId();
+  const titleInput = useRef<HTMLInputElement>(null);
+  const cancelDelete = useRef<HTMLButtonElement>(null);
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   const [name, setName] = useState(title);
   const [failed, setFailed] = useState(false);
@@ -132,12 +135,16 @@ export function GameMenu({ gameId, title, trigger }: { gameId: string; title: st
         </DropdownMenuTrigger>
         {/* Anchored to the trigger's right edge, which is the window's — a menu
             aligned the other way would hang off the screen. */}
-        <DropdownMenuContent align="end" className="w-40">
-          <DropdownMenuItem onClick={() => openDialog("rename")}>
+        <DropdownMenuContent align="end" className="w-40 motion-safe:duration-150 motion-reduce:animate-none">
+          <DropdownMenuItem onClick={() => openDialog("rename")} className="motion-safe:transition-colors">
             <PencilLineIcon />
             {gameMenu.rename}
           </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onClick={() => openDialog("delete")}>
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => openDialog("delete")}
+            className="motion-safe:transition-colors"
+          >
             <Trash2Icon />
             {gameMenu.delete}
           </DropdownMenuItem>
@@ -148,16 +155,21 @@ export function GameMenu({ gameId, title, trigger }: { gameId: string; title: st
           opened from one: the menu closes on click, taking anything inside it
           with it. */}
       <Dialog open={dialog === "rename"} onOpenChange={handleOpenChange}>
-        <DialogContent closeLabel={messages.close}>
+        <DialogContent
+          initialFocus={titleInput}
+          closeLabel={messages.close}
+          className="motion-safe:duration-150 motion-reduce:animate-none"
+        >
           <form onSubmit={handleRename} className="grid gap-4">
             <DialogHeader>
               <DialogTitle>{gameMenu.renameTitle}</DialogTitle>
               <DialogDescription>{gameMenu.renameDescription}</DialogDescription>
             </DialogHeader>
             <Field>
-              <FieldLabel htmlFor="game-title">{gameMenu.name}</FieldLabel>
+              <FieldLabel htmlFor={titleId}>{gameMenu.name}</FieldLabel>
               <Input
-                id="game-title"
+                id={titleId}
+                ref={titleInput}
                 name="title"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
@@ -165,7 +177,6 @@ export function GameMenu({ gameId, title, trigger }: { gameId: string; title: st
                 // while it is being typed rather than silently shortened after.
                 maxLength={TITLE_MAX_LENGTH}
                 disabled={isPending}
-                autoFocus
               />
             </Field>
             {failed && <p className="text-sm text-destructive">{gameMenu.renameError}</p>}
@@ -184,7 +195,7 @@ export function GameMenu({ gameId, title, trigger }: { gameId: string; title: st
       </Dialog>
 
       <AlertDialog open={dialog === "delete"} onOpenChange={handleOpenChange}>
-        <AlertDialogContent>
+        <AlertDialogContent initialFocus={cancelDelete} className="motion-safe:duration-150 motion-reduce:animate-none">
           <AlertDialogHeader>
             <AlertDialogMedia>
               <Trash2Icon className="text-destructive" />
@@ -194,7 +205,9 @@ export function GameMenu({ gameId, title, trigger }: { gameId: string; title: st
           </AlertDialogHeader>
           {failed && <p className="text-sm text-destructive">{gameMenu.deleteError}</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isPending}>{messages.cancel}</AlertDialogCancel>
+            <AlertDialogCancel ref={cancelDelete} disabled={isPending}>
+              {messages.cancel}
+            </AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={handleDelete} disabled={isPending} focusableWhenDisabled>
               {isPending && <Spinner aria-hidden="true" />}
               {gameMenu.delete}

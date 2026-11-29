@@ -7,7 +7,7 @@ export const localeNames = {
 export type Locale = keyof typeof localeNames;
 
 export const defaultLocale: Locale = "en-US";
-export const localeCookie = "gamebox-locale";
+export const localeCookie = "gamebox-language";
 
 export function isLocale(value: unknown): value is Locale {
   return typeof value === "string" && Object.hasOwn(localeNames, value);

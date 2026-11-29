@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { notFound } from "next/navigation";
 
+import { MobileSidebarTrigger } from "@/components/app-sidebar";
 import { GameChat } from "@/components/game-chat";
 import { GameMenu } from "@/components/game-menu";
 import { LanguageSelector } from "@/components/language-selector";
@@ -20,15 +21,21 @@ export default async function GamePage({ params }: PageProps<"/games/[id]">) {
   }
 
   return (
-    <div className="flex h-svh flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4">
-        <span className="truncate font-heading text-sm font-medium">{game.title}</span>
+    <div className="flex h-dvh flex-col">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 md:px-5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <MobileSidebarTrigger />
+          <h1 className="truncate font-heading text-sm font-semibold sm:text-base" title={game.title}>
+            {game.title}
+          </h1>
+        </div>
         <div className="flex shrink-0 items-center gap-2">
           <LanguageSelector />
           <GameMenu gameId={game.id} title={game.title} />
         </div>
       </header>
       <GameChat
+        key={game.id}
         gameId={game.id}
         // What the thread opens with. It goes stale as the turn spends, which is
         // why it only decides whether to *offer* a turn — the agent decides
@@ -37,17 +44,6 @@ export default async function GamePage({ params }: PageProps<"/games/[id]">) {
         initialMessages={game.messages}
         modelId={getGameModelId()}
         sandboxId={game.sandboxId}
-        // The chat session the last turn persisted. Absent until a game has had
-        // one, and the token may already have expired — the transport refreshes
-        // it through the mint action on a 401.
-        initialSession={
-          game.chatAccessToken
-            ? {
-                publicAccessToken: game.chatAccessToken,
-                lastEventId: game.chatLastEventId ?? undefined,
-              }
-            : undefined
-        }
       />
     </div>
   );

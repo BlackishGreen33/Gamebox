@@ -65,8 +65,7 @@ const preview = new Hono().get("/api/games/:id/preview", async (c) => {
   const { sandbox } = await startGameServer(game.sandboxId);
   const { url } = await sandbox.getSignedPreviewUrl(PREVIEW_PORT, PREVIEW_URL_TTL_SECONDS);
 
-  // The url is signed and the signature rides in the query, so it is a
-  // credential — the sandbox id identifies the same thing without being one.
+  // The signed URL is a credential. The sandbox id is safe to log.
   Sentry.logger.info(Sentry.logger.fmt`Served preview url for game ${id}`, {
     "game.id": id,
     "sandbox.id": game.sandboxId,

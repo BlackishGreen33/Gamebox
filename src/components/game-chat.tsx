@@ -1,101 +1,95 @@
 "use client";
 
-import type { ChatSessionPersistedState } from "@trigger.dev/sdk/chat";
 import type { UIMessage } from "ai";
+import { Gamepad2Icon, MessageSquareIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
 import { ChatPreview } from "@/components/chat-preview";
 import { ChatThread } from "@/components/chat-thread";
+import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useI18n } from "@/libs/i18n/context";
+import { cn } from "@/utils/cn";
 
 export function GameChat({
   gameId,
   credits,
   initialMessages,
   modelId,
-  initialSession,
   sandboxId,
 }: {
   gameId: string;
-  /** The organization's balance when model billing is enabled. */
   credits: bigint | null;
   initialMessages: UIMessage[];
   modelId?: string;
-  initialSession?: ChatSessionPersistedState;
   sandboxId: string | null;
 }) {
-  const { messages } = useI18n();
-  // What the preview is showing, counted in finished turns. The panel loads
-  // the game once per value, so bumping it is how a turn's edits reach the
-  // player — see `ChatPreview` for why a reload needs a new number rather than
-  // just a new fetch.
+  const {
+    messages: { preview },
+  } = useI18n();
+  const mobile = useIsMobile();
+  const [view, setView] = useState<"chat" | "preview">("chat");
   const [previewRevision, setPreviewRevision] = useState(0);
-
-  // The sandbox is created on the thread's first turn, so a game opened before
-  // then has nothing to preview — but by the time that turn finishes it does,
-  // and it holds the game the user just asked for. Server-rendered `sandboxId`
-  // is therefore only the starting answer, not the standing one.
-  const [hasSandbox, setHasSandbox] = useState(sandboxId !== null);
-
   const router = useRouter();
+  const metered = credits !== null;
 
   const handleTurnComplete = useCallback(() => {
     setPreviewRevision((revision) => revision + 1);
-    setHasSandbox(true);
+    if (metered) router.refresh();
+  }, [metered, router]);
 
-    // Refresh the server-rendered sidebar after the turn updates the balance.
-    router.refresh();
-  }, [router]);
-
-  const thread = (
-    <ChatThread
-      gameId={gameId}
-      credits={credits}
-      initialMessages={initialMessages}
-      modelId={modelId}
-      initialSession={initialSession}
-      onTurnComplete={handleTurnComplete}
-    />
-  );
-
-  // The panel group hard-codes `height: 100%` as an inline style, so no height
-  // class of ours can outrank it — the height has to come from a parent
-  // instead, and `min-h-0` is what lets this one shrink to what the page's
-  // column leaves it. Without a definite height the chain up to the sidebar
-  // inset is all `auto`, and a long thread grows the group past the window and
-  // scrolls the page rather than the message scroller.
-  //
-  // The group is here even before there is anything to preview, so that the
-  // thread keeps the same place in the tree throughout. Rendering it somewhere
-  // else while the second panel is missing would unmount and remount it the
-  // moment the first turn produces a sandbox — and a remounted `ChatThread`
-  // rebuilds `useChat` from the props of the last *server* render, which still
-  // end on the opening prompt. It would ask for a reply to a message the agent
-  // has just finished answering, and that turn reaches the model as a thread
-  // ending in its own words, which is not something a model can continue.
-  //
-  // A lone panel grows to fill the group, so nothing about the layout depends
-  // on the preview being there.
   return (
-    <div className="min-h-0 flex-1">
-      <ResizablePanelGroup>
-        <ResizablePanel defaultSize="40" minSize="25" className="flex h-full flex-col">
-          {thread}
-        </ResizablePanel>
-        {/* The sandbox is created on the thread's first turn, so until then
-            there is nothing to show beside it — and a handle against an empty
-            panel is worse than no split at all. */}
-        {hasSandbox && (
-          <>
-            <ResizableHandle withHandle aria-label={messages.preview.resize} />
-            <ResizablePanel defaultSize="60" minSize="30" className="flex h-full flex-col">
-              <ChatPreview key={gameId} gameId={gameId} revision={previewRevision} />
-            </ResizablePanel>
-          </>
-        )}
-      </ResizablePanelGroup>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b border-border/70 px-4 py-2 md:hidden">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+          <Button
+            variant="ghost"
+            aria-pressed={view === "chat"}
+            onClick={() => setView("chat")}
+            className="h-9 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs motion-reduce:transition-none"
+          >
+            <MessageSquareIcon aria-hidden />
+            {preview.chatTab}
+          </Button>
+          <Button
+            variant="ghost"
+            aria-pressed={view === "preview"}
+            onClick={() => setView("preview")}
+            className="h-9 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs motion-reduce:transition-none"
+          >
+            <Gamepad2Icon aria-hidden />
+            {preview.tab}
+          </Button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1">
+        <ResizablePanelGroup
+          disabled={mobile}
+          className={cn(
+            "max-md:[&>[data-panel]]:grow!",
+            view === "chat"
+              ? "max-md:[&>[data-panel]:last-child]:hidden!"
+              : "max-md:[&>[data-panel]:first-child]:hidden!",
+          )}
+        >
+          <ResizablePanel defaultSize="40" minSize="25" className="min-w-0">
+            <ChatThread {...{ gameId, credits, initialMessages, modelId }} onTurnComplete={handleTurnComplete} />
+          </ResizablePanel>
+          <ResizableHandle withHandle aria-label={preview.resize} className="max-md:hidden" />
+          <ResizablePanel defaultSize="60" minSize="30" className="min-w-0">
+            {sandboxId !== null || previewRevision > 0 ? (
+              <ChatPreview gameId={gameId} revision={previewRevision} />
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-3 bg-muted/25 p-6 text-center text-sm">
+                <Gamepad2Icon className="size-5 text-muted-foreground" aria-hidden />
+                <p className="text-muted-foreground">{preview.notReady}</p>
+              </div>
+            )}
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </div>
     </div>
   );
 }

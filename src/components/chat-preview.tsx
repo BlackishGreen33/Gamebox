@@ -2,65 +2,30 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { isAxiosError } from "axios";
+import { CircleAlertIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
 
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useGamePreview } from "@/hooks/use-game-preview";
 import { useI18n } from "@/libs/i18n/context";
 
-/** The first failure the frame saw, as `runtime/report.js` reports it. */
-type GameError = {
-  message: string;
-  source: string;
-  line: number | null;
-  column: number | null;
-  stack: string;
-};
-
-// How often the panel asks the frame how it is doing. The exchange is a
-// postMessage round trip inside the browser, so the cost of asking is close to
-// nothing, and a game can throw at any point in its loop rather than only on
-// load — which is why this keeps asking for as long as the frame is mounted.
 const HEALTH_POLL_MS = 1000;
+const FIRST_REPLY_TIMEOUT_MS = 12_000;
 
-const text = (value: unknown) => (typeof value === "string" ? value : "");
-const count = (value: unknown) => (typeof value === "number" ? value : null);
-
-/**
- * A `game-status` reply, or null for anything else — including a healthy one.
- *
- * Everything here crossed an origin boundary from code the agent wrote and the
- * player's extensions can also post into this window, so the shape is checked
- * rather than trusted, and each field is taken only if it is the type it claims.
- */
-function readError(data: unknown): GameError | null {
-  if (typeof data !== "object" || data === null) return null;
-
-  const status = data as { type?: unknown; error?: unknown };
-  if (status.type !== "game-status") return null;
-  if (typeof status.error !== "object" || status.error === null) return null;
-
-  const error = status.error as Record<string, unknown>;
-
-  return {
-    message: text(error.message) || "Unknown error",
-    source: text(error.source),
-    line: count(error.line),
-    column: count(error.column),
-    stack: text(error.stack),
-  };
-}
-
-/**
- * A url with its query and fragment dropped.
- *
- * Daytona signs the preview url and the signature rides in the query, so the
- * urls coming back out of the frame are credentials as much as locations. Only
- * the path half of one belongs in a log that outlives the sandbox.
- */
-function withoutQuery(value: string) {
-  return value.replace(/[?#][^\s)'"]*/g, "");
-}
+const frameStatus = z.object({
+  type: z.literal("game-status"),
+  error: z
+    .object({
+      message: z.string(),
+      source: z.string(),
+      line: z.number().nullable(),
+      column: z.number().nullable(),
+      stack: z.string(),
+    })
+    .nullable(),
+});
 
 /**
  * The running game, embedded from its sandbox.
@@ -81,13 +46,16 @@ function withoutQuery(value: string) {
 export function ChatPreview({ gameId, revision }: { gameId: string; revision: number }) {
   const { messages } = useI18n();
   const { preview } = messages;
-  const { data, error } = useGamePreview(gameId, revision);
+  const { data, error, isFetching, refetch } = useGamePreview(gameId, revision);
   const [lastPreview, setLastPreview] = useState<typeof data>();
   if (data && data !== lastPreview) {
     setLastPreview(data);
   }
   const ready = data ?? lastPreview;
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const [reload, setReload] = useState(0);
+  const frameKey = ready ? `${ready.key}:${reload}` : undefined;
+  const [health, setHealth] = useState<{ key: string; status: "ready" | "timedOut" | "crashed" }>();
 
   useEffect(() => {
     if (!error) return;
@@ -100,58 +68,51 @@ export function ChatPreview({ gameId, revision }: { gameId: string; revision: nu
     });
   }, [error, gameId, revision]);
 
-  // The game runs cross-origin, so an exception it throws lands in the frame's
-  // console and nowhere this app can reach — which is how a broken build turns
-  // into a black rectangle with no explanation. `runtime/report.js` catches the
-  // first one on the other side and holds it; this asks for it and logs it.
-  //
-  // Asking rather than being told, because the failure that matters most is the
-  // one thrown while the game loads, before this panel has mounted a listener.
-  // A held error answers a poll that arrives late; a pushed one would be gone.
   useEffect(() => {
     const frame = frameRef.current;
-    if (!ready || !frame) return;
+    if (!ready || !frame || !frameKey) return;
 
-    // The frame reports its first error and only that one, so there is exactly
-    // one report per load to make. Past it, the poll has nothing left to learn.
-    let reported = false;
-
-    const ping = () => {
-      frame.contentWindow?.postMessage({ type: "game-ping" }, "*");
-    };
+    const { origin, hostname } = new URL(ready.url);
+    const key = frameKey;
+    let responded = false;
+    const timeout = window.setTimeout(() => setHealth({ key, status: "timedOut" }), FIRST_REPLY_TIMEOUT_MS);
+    const ping = () => frame.contentWindow?.postMessage({ type: "game-ping" }, origin);
 
     const onMessage = (event: MessageEvent) => {
-      // The frame is the only window this panel has anything to hear from, and
-      // its origin is a signed url that isn't known until it loads — so the
-      // check is identity, which is the stronger of the two anyway.
-      if (reported || !ready || event.source !== frame.contentWindow) return;
+      if (event.source !== frame.contentWindow || event.origin !== origin) return;
+      const result = frameStatus.safeParse(event.data);
+      if (!result.success) return;
 
-      const frameError = readError(event.data);
+      if (!responded) {
+        responded = true;
+        clearTimeout(timeout);
+        setHealth({ key, status: "ready" });
+      }
+      const frameError = result.data.error;
       if (!frameError) return;
 
-      reported = true;
       clearInterval(timer);
+      window.removeEventListener("message", onMessage);
+      setHealth({ key, status: "crashed" });
 
-      // Attributes take strings, numbers and booleans, so the halves of a
-      // report the frame couldn't fill in are left out rather than sent empty:
-      // a syntax error carries a position and no stack, a rejected load a stack
-      // and no position, and a failed script tag neither.
+      // A signed preview can carry credentials in the hostname and query.
+      const redactPreview = (value: string) => value.replaceAll(hostname, "[preview]").replace(/[?#][^\s)'"]*/g, "");
       const attributes: Record<string, string | number | boolean> = {
         "game.id": gameId,
         "game.revision": ready.revision,
-        "exception.message": frameError.message,
+        "exception.message": redactPreview(frameError.message),
       };
 
       if (frameError.stack) {
-        attributes["exception.stacktrace"] = withoutQuery(frameError.stack);
+        attributes["exception.stacktrace"] = redactPreview(frameError.stack);
       }
       if (frameError.source) {
-        attributes["code.file.path"] = withoutQuery(frameError.source);
+        attributes["code.file.path"] = redactPreview(frameError.source);
       }
       if (frameError.line !== null) attributes["code.line.number"] = frameError.line;
       if (frameError.column !== null) attributes["code.column.number"] = frameError.column;
 
-      Sentry.logger.error(Sentry.logger.fmt`Game preview crashed: ${frameError.message}`, attributes);
+      Sentry.logger.error("Game preview crashed", attributes);
     };
 
     window.addEventListener("message", onMessage);
@@ -161,39 +122,93 @@ export function ChatPreview({ gameId, revision }: { gameId: string; revision: nu
     return () => {
       window.removeEventListener("message", onMessage);
       clearInterval(timer);
+      clearTimeout(timeout);
     };
-  }, [ready, gameId]);
+  }, [ready, gameId, frameKey]);
 
-  if (!ready && !error) {
-    return (
-      <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Spinner aria-hidden="true" />
-        {preview.starting}
-      </div>
-    );
-  }
-
-  if (!ready) {
-    const status = isAxiosError(error?.cause) ? error.cause.response?.status : undefined;
-    const message = status === 404 ? preview.notFound : status === 409 ? preview.notReady : preview.unavailable;
-
-    return (
-      <p className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">{message}</p>
-    );
-  }
+  const frameHealth = health?.key === frameKey ? health?.status : undefined;
+  const httpStatus = isAxiosError(error?.cause) ? error.cause.response?.status : undefined;
+  const requestError =
+    httpStatus === 404 ? preview.notFound : httpStatus === 409 ? preview.notReady : preview.unavailable;
+  const loading = isFetching || (!error && !frameHealth);
+  const status = loading
+    ? health
+      ? preview.updating
+      : preview.starting
+    : error
+      ? requestError
+      : frameHealth === "timedOut"
+        ? preview.loadTimeout
+        : frameHealth === "crashed"
+          ? preview.runtimeError
+          : undefined;
+  const canRetry = Boolean(status) && !loading && httpStatus !== 404;
+  const waitingForFrame = !loading && !error && frameHealth === "timedOut";
 
   return (
-    <iframe
-      ref={frameRef}
-      // Daytona signs a preview url per sandbox, not per build, so a reload
-      // normally hands the iframe the src it is already showing — and setting
-      // `src` to its current value is not a navigation. The revision keys the
-      // element instead, so React tears the old frame down and mounts a new
-      // one, which loads whatever the sandbox now serves.
-      key={ready.revision}
-      src={ready.url}
-      title={preview.title}
-      className="h-full w-full border-0 bg-white"
-    />
+    <div className="relative h-full min-h-0 bg-muted/25">
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+      {ready && (
+        <iframe
+          key={frameKey}
+          ref={frameRef}
+          src={ready.url}
+          title={preview.title}
+          referrerPolicy="no-referrer"
+          className="block h-full w-full border-0 bg-background"
+        />
+      )}
+      {status && (
+        <div
+          className={
+            ready
+              ? "pointer-events-none absolute inset-x-3 top-3 flex justify-center"
+              : "grid h-full place-items-center p-4"
+          }
+        >
+          <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-xl border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-sm">
+            <div className="flex max-w-sm items-start gap-2">
+              {loading ? (
+                <Spinner aria-hidden />
+              ) : (
+                <CircleAlertIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              )}
+              <div>
+                <p>{status}</p>
+                {waitingForFrame && <p className="text-xs text-muted-foreground">{preview.confirmAccess}</p>}
+              </div>
+            </div>
+            {waitingForFrame && ready && (
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<a href={ready.url} target="_blank" rel="noreferrer" />}
+              >
+                {preview.openInTab}
+              </Button>
+            )}
+            {canRetry && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  // Keep the existing confirmation when reloading a live link.
+                  if (waitingForFrame && data && Date.now() < data.refreshAt) {
+                    setReload((current) => current + 1);
+                  } else {
+                    void refetch();
+                  }
+                }}
+              >
+                {messages.retry}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

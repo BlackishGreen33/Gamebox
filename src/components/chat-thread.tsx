@@ -1,26 +1,15 @@
 "use client";
 
-import { useChat } from "@ai-sdk/react";
-import * as Sentry from "@sentry/nextjs";
-import type { ChatSessionPersistedState } from "@trigger.dev/sdk/chat";
-import { useTriggerChatTransport } from "@trigger.dev/sdk/chat/react";
-import {
-  type DynamicToolUIPart,
-  getToolName,
-  isToolUIPart,
-  lastAssistantMessageIsCompleteWithToolCalls,
-  type ToolUIPart,
-  type UIMessage,
-  type UIMessageChunk,
-} from "ai";
-import { CheckIcon, CircleAlertIcon, CircleQuestionMarkIcon } from "lucide-react";
+import { type DynamicToolUIPart, getToolName, isToolUIPart, type ToolUIPart, type UIMessage } from "ai";
+import { CheckIcon, CircleAlertIcon, CircleQuestionMarkIcon, Clock3Icon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 
 import { ChatComposer } from "@/components/chat-composer";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Button } from "@/components/ui/button";
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import { Message, MessageAvatar, MessageContent } from "@/components/ui/message";
 import {
@@ -43,200 +32,59 @@ import {
   QuestionnaireTitle,
 } from "@/components/ui/questionnaire";
 import { Spinner } from "@/components/ui/spinner";
-import { mintGameChatAccessToken, startGameChatSession } from "@/libs/games/chat-actions";
+import { useGameChat } from "@/hooks/use-game-chat";
+import { ASK_PLAYER } from "@/libs/games/chat-delivery";
 import { useI18n } from "@/libs/i18n/context";
-import { describeError } from "@/libs/observability";
-// Type-only: the agent module reaches the server bundle, never the browser.
-import type { gameChat } from "@/trigger/chat";
 import { cn } from "@/utils/cn";
-
-/** The tool the agent asks with, rather than one it edits the game with. */
-const ASK_PLAYER = "ask_player";
 
 export function ChatThread({
   gameId,
   credits,
   initialMessages,
   modelId,
-  initialSession,
   onTurnComplete,
 }: {
   gameId: string;
   credits: bigint | null;
   initialMessages: UIMessage[];
   modelId?: string;
-  initialSession?: ChatSessionPersistedState;
   onTurnComplete: () => void;
 }) {
   const { messages: copy } = useI18n();
   const { chat } = copy;
   const [prompt, setPrompt] = useState("");
 
-  // There is no endpoint to point at — the transport talks to the chat agent
-  // directly, and both callbacks are server actions so the browser never holds
-  // an environment secret key. The chat id doubles as the game id the thread is
-  // persisted under.
-  const transport = useTriggerChatTransport<typeof gameChat>({
-    task: "game-chat",
-    accessToken: ({ chatId }) => mintGameChatAccessToken(chatId),
-    startSession: ({ chatId }) => startGameChatSession({ chatId }),
-    // What the last turn persisted: the session token and the stream cursor, so
-    // a fresh tab reconnects without a round-trip to create a session.
-    sessions: initialSession ? { [gameId]: initialSession } : undefined,
-  });
-
-  // The message a resumed stream might be continuing, read once. Only a thread
-  // that was already sitting on an agent message when the page rendered has
-  // one, and the resume happens on mount, so nothing that arrives later can
-  // change the answer.
-  const [resumedHeadId] = useState(() => {
-    const last = initialMessages.at(-1);
-
-    return last?.role === "assistant" ? last.id : undefined;
-  });
-
-  // The transport `useChat` actually talks to: the one above, with the chunk
-  // that would erase the question the player just answered filtered out of a
-  // resumed stream. Everything else passes through untouched, and `handleStop`
-  // below still reaches for the real transport, which is where the session
-  // lives.
-  const chatTransport = useMemo(
-    () => ({
-      sendMessages: transport.sendMessages,
-      reconnectToStream: async (options: Parameters<typeof transport.reconnectToStream>[0]) => {
-        const stream = await transport.reconnectToStream(options);
-
-        return stream && resumedHeadId ? stream.pipeThrough(withoutContinuationOf(resumedHeadId)) : stream;
-      },
-    }),
-    [transport, resumedHeadId],
-  );
-
-  // Read inside `onError`, which `useChat` holds from the render it was created
-  // in — reading `messages` there directly would report the thread as it was
-  // when the callback was made rather than when the turn failed.
-  const messageCount = useRef(0);
-
-  const {
-    messages,
-    sendMessage,
-    addToolOutput,
-    stop: stopStream,
-    status,
-    error,
-  } = useChat({
-    id: gameId,
-    messages: initialMessages,
-    transport: chatTransport,
-    // Answering `ask_player` resolves the tool call the paused turn is sitting
-    // on, and that answer is only useful to the agent if it goes back — this
-    // submits the thread again the moment the last message has no tool call
-    // left waiting, so the player never has to press send to be understood.
-    //
-    // It reads the last *step* only, so an ordinary turn (tool calls, then a
-    // closing message) doesn't retrigger itself: that step has no tool calls
-    // in it at all.
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
-    // Only a game that has already had a turn has a stream to rejoin.
-    resume: Boolean(initialSession),
-    // The end of the agent's stream is the end of its turn, so this is where
-    // the browser learns that `onTurnComplete` has run on the other side and
-    // the sandbox now holds the build the turn produced.
-    //
-    // Called however the turn ended. A turn stopped halfway, or one that died
-    // on an error, still leaves every file it wrote on disk — that is what the
-    // player is running now, so it is what the preview should show.
-    onFinish: onTurnComplete,
-    // A turn that dies — the run failing, the transport losing the stream,
-    // a token that could not be refreshed — settles the status back to ready
-    // and leaves the thread looking like the agent simply had nothing to say.
-    // Nothing else in the app sees this: the worker's own failure is logged on
-    // its side only when the run itself failed, and a transport error never
-    // gets that far.
-    onError: (turnError) => {
-      Sentry.logger.error(Sentry.logger.fmt`Chat turn failed for game ${gameId}`, {
-        "game.id": gameId,
-        "chat.messages": messageCount.current,
-        "chat.resumed": Boolean(initialSession),
-        ...describeError(turnError),
-      });
-
-      // The log says a turn failed; this says why, with a stack trace and the
-      // replay of the session it happened in attached.
-      Sentry.captureException(turnError, {
-        tags: { "game.id": gameId },
-      });
-    },
-  });
-
-  // The balance as of the last server render, so this closes the composer
-  // before a turn is attempted rather than after one is refused. It cannot
-  // notice a balance emptied by the turn now streaming — `onTurnComplete`
-  // refreshes the page, and the agent refuses the next turn regardless.
   const outOfCredits = credits !== null && credits <= 0n;
+  const { messages, submitMessage, answerQuestion, phase, busy, canStop, reconnect, stopGeneration } = useGameChat({
+    gameId,
+    initialMessages,
+    outOfCredits,
+    onTurnComplete,
+  });
 
-  // Synced in an effect rather than assigned during render, which is a ref
-  // write React's rules — rightly — refuse.
-  useEffect(() => {
-    messageCount.current = messages.length;
-  }, [messages]);
-
-  // A game is created with its opening prompt already stored as the thread's
-  // first message, so a new thread arrives with a user turn and no reply. Ask
-  // for that reply once per game: `sendMessage()` with no argument submits the
-  // messages already in the thread instead of appending another one.
-  const submittedGameId = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (submittedGameId.current === gameId) {
-      return;
-    }
-
-    submittedGameId.current = gameId;
-
-    // A new game arrives with its opening prompt already stored, so without
-    // this guard an org with no credits would open every game it created
-    // straight into a refused turn.
-    if (!outOfCredits && initialMessages.at(-1)?.role === "user") {
-      sendMessage();
-    }
-  }, [gameId, initialMessages, sendMessage, outOfCredits]);
-
-  function handleSubmit(value: string) {
-    sendMessage({ text: value });
-    setPrompt("");
-  }
-
-  // Two halves of one cancel: `stopGeneration` signals the run so the agent
-  // aborts its `streamText` (the run itself stays alive for the next message),
-  // and `stopStream` settles the local status back to ready. `useChat`'s stop
-  // alone never reaches the backend on a resumed stream, which is every stream
-  // this thread rejoins after a refresh.
-  const handleStop = useCallback(() => {
-    void transport.stopGeneration(gameId);
-    stopStream();
-  }, [transport, gameId, stopStream]);
-
-  // A question the agent is still waiting on. The turn paused on a tool call
-  // with no result, so the thread can only move once that call is answered:
-  // anything else sent now would ask the model to carry on from a question it
-  // never heard back about. The composer closes until they pick.
-  //
-  // Only the last message is ever in this state, which is also the only
-  // message `addToolOutput` can patch — so it doubles as which card is live.
   const lastMessage = messages.at(-1);
   const pendingQuestion = Boolean(
     lastMessage?.parts.some(
       (part) => isToolUIPart(part) && getToolName(part) === ASK_PLAYER && part.state === "input-available",
     ),
   );
+  const canAnswer =
+    pendingQuestion && !outOfCredits && !busy && (phase === "idle" || phase === "stopped" || phase === "turnFailed");
+  const needsReconnect = phase === "connectionLost" || phase === "sendUnconfirmed";
+  const status = phase === "idle" ? (pendingQuestion ? chat.waitingForAnswer : "") : chat[phase];
+  const inBackground = phase === "waitingForWorker" || phase === "queued" || phase === "generating";
+
+  function handleSubmit(value: string) {
+    void submitMessage(value);
+    setPrompt("");
+  }
 
   return (
     <div className="flex h-full flex-col">
       <MessageScrollerProvider>
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
-            <MessageScrollerContent className="mx-auto w-full max-w-3xl px-4 py-8">
+            <MessageScrollerContent className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
               {messages.map((message) => (
                 <MessageScrollerItem key={message.id} messageId={message.id}>
                   <Message align={message.role === "user" ? "end" : "start"}>
@@ -267,20 +115,10 @@ export function ChatThread({
                                 <AskPlayerCard
                                   key={part.toolCallId}
                                   part={part}
-                                  // Answerable only on the last message, the
-                                  // only one `addToolOutput` writes to. An
-                                  // older card is history and renders as such.
+                                  active={message.id === lastMessage?.id && busy}
                                   onAnswer={
-                                    message.id === lastMessage?.id
-                                      ? (option) =>
-                                          void addToolOutput({
-                                            tool: ASK_PLAYER,
-                                            toolCallId: part.toolCallId,
-                                            output: {
-                                              optionId: option.id,
-                                              label: option.label,
-                                            },
-                                          })
+                                    canAnswer && message.id === lastMessage?.id
+                                      ? (option) => void answerQuestion(part.toolCallId, option)
                                       : undefined
                                   }
                                 />
@@ -291,7 +129,13 @@ export function ChatThread({
                             // the tool call and becomes the result in place, so
                             // one marker tracks it from start to finish.
                             if (isToolUIPart(part)) {
-                              return <ToolCallMarker key={part.toolCallId} part={part} />;
+                              return (
+                                <ToolCallMarker
+                                  key={part.toolCallId}
+                                  part={part}
+                                  active={message.id === lastMessage?.id && busy}
+                                />
+                              );
                             }
 
                             return null;
@@ -308,12 +152,7 @@ export function ChatThread({
         </MessageScroller>
       </MessageScrollerProvider>
       <div className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-3 px-4 pb-4">
-        {/* Two ways to arrive here, and the balance is checked first because it
-            is the one that knows *why*: a turn refused before it started for
-            want of credits comes back as an ordinary error, and a Server Action
-            does not promise to deliver its message intact. Anything else that
-            went wrong says so in its own words. */}
-        {outOfCredits ? (
+        {outOfCredits && !busy && (
           <Alert>
             <CircleAlertIcon />
             <AlertTitle>{chat.outOfCredits}</AlertTitle>
@@ -326,21 +165,50 @@ export function ChatThread({
               </p>
             </AlertDescription>
           </Alert>
-        ) : error ? (
-          <Alert>
-            <CircleAlertIcon />
-            <AlertTitle>{chat.turnFailed}</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
-          </Alert>
-        ) : null}
+        )}
+        <p role="status" className="sr-only">
+          {status}
+        </p>
+        <div className="empty:hidden">
+          {status && (
+            <div className="flex items-start gap-2.5 rounded-lg border bg-card px-3 py-2.5 text-sm">
+              {phase === "waitingForWorker" || phase === "queued" ? (
+                <Clock3Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              ) : busy ? (
+                <Spinner aria-hidden className="mt-0.5 shrink-0 text-primary" />
+              ) : needsReconnect || phase === "turnFailed" || phase === "stopFailed" ? (
+                <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+              ) : null}
+              <div className="min-w-0">
+                <p className="font-medium">{status}</p>
+                {inBackground && <p className="mt-0.5 text-xs text-muted-foreground">{chat.workingInBackground}</p>}
+                {phase === "turnFailed" && !canAnswer && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">{chat.continueAfterFailure}</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        {needsReconnect && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => reconnect()}>
+              {chat.reconnect}
+            </Button>
+            {phase === "sendUnconfirmed" && (
+              <Button variant="outline" size="sm" onClick={() => reconnect(true)} disabled={outOfCredits}>
+                {chat.retrySend}
+              </Button>
+            )}
+          </div>
+        )}
         <ChatComposer
           value={prompt}
           onValueChange={setPrompt}
           onSubmit={handleSubmit}
-          onStop={handleStop}
+          onStop={() => void stopGeneration()}
           modelId={modelId}
-          streaming={status === "submitted" || status === "streaming"}
-          disabled={status !== "ready" || pendingQuestion || outOfCredits}
+          streaming={canStop}
+          disabled={busy || pendingQuestion || outOfCredits || needsReconnect || phase === "sessionClosed"}
           placeholder={outOfCredits ? chat.outOfCredits : pendingQuestion ? chat.answerAbove : chat.prompt}
         />
       </div>
@@ -348,59 +216,29 @@ export function ChatThread({
   );
 }
 
-/**
- * Takes the chunk that would erase a message out of the stream a reload
- * resumes.
- *
- * Answering an `ask_player` question doesn't open a new agent message: the
- * agent carries on writing into the one that asked, so the turn it wakes
- * opens by naming that message's id. A tab that reloads while that turn is
- * running rejoins the stream part way through — from the cursor the *question*
- * was saved at — and the AI SDK reads the id as "this is that message", then
- * swaps the thread's copy for the one it has built out of the stream. That
- * copy starts empty and only ever holds what arrived after the cursor, so the
- * question, and the answer under it, are what the swap drops.
- *
- * Without the id the AI SDK stays on the one it generated itself, so the rest
- * of the turn lands beside the question rather than on top of it. One turn
- * reads as two messages until the next reload takes the merged one back off
- * the row; nothing is lost either way.
- */
-function withoutContinuationOf(messageId: string) {
-  return new TransformStream<UIMessageChunk, UIMessageChunk>({
-    transform(chunk, controller) {
-      if (chunk.type === "start" && chunk.messageId === messageId) {
-        return;
-      }
-
-      controller.enqueue(chunk);
-    },
-  });
-}
-
 /** One line per tool call: what the agent is doing to the game, and how it went. */
-function ToolCallMarker({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
+function ToolCallMarker({ part, active = false }: { part: ToolUIPart | DynamicToolUIPart; active?: boolean }) {
   const { messages } = useI18n();
   const { chat } = messages;
   const status = toolCallStatus(part.state);
   const toolName = getToolName(part);
   const verbs = Object.entries(chat.tools).find(([name]) => name === toolName)?.[1] ?? chat.working;
   const target = toolCallTarget(part.input);
+  const running = status === "active" && active;
 
   return (
     <Marker
-      className={cn("w-fit", status === "failed" && "text-destructive")}
-      // The error text can be a paragraph — the line stays one line, and the
-      // detail is a hover away.
+      className={cn("w-fit max-w-full text-xs", status === "failed" && "text-destructive")}
       title={part.state === "output-error" ? part.errorText : undefined}
     >
       <MarkerIcon>
-        {status === "active" ? <Spinner aria-hidden="true" /> : status === "done" ? <CheckIcon /> : <CircleAlertIcon />}
+        {running ? <Spinner aria-hidden="true" /> : status === "done" ? <CheckIcon /> : <CircleAlertIcon />}
       </MarkerIcon>
       <MarkerContent>
         {status === "active" ? verbs.active : verbs.done}
         {target && <span className="ml-1 text-foreground">{target}</span>}
-        {status === "failed" && ` · ${chat.toolFailed}`}
+        {status === "failed" && ` (${chat.toolFailed})`}
+        {status === "active" && !running && ` (${chat.toolInterrupted})`}
       </MarkerContent>
     </Marker>
   );
@@ -458,18 +296,19 @@ type AskPlayerOption = { id: string; label: string; description?: string };
  * The agent's question, waiting on an answer from the player.
  *
  * The tool has no `execute`, so the turn ends here with the call unresolved
- * and the run suspended. Answering resolves it locally and — through
- * `sendAutomaticallyWhen` — sends the thread straight back, which wakes the
- * run and lets it carry on building from the choice.
+ * and the run suspended. Answering updates the tool output and submits that
+ * choice to the session.
  *
  * `onAnswer` is what makes the card live. Without it the question is history:
  * one the turn has already moved past, or one on a message too old to patch.
  */
 function AskPlayerCard({
   part,
+  active,
   onAnswer,
 }: {
   part: ToolUIPart | DynamicToolUIPart;
+  active: boolean;
   onAnswer?: (option: AskPlayerOption) => void;
 }) {
   const { messages } = useI18n();
@@ -480,18 +319,18 @@ function AskPlayerCard({
   // streams in a token at a time, and a call that failed outright never asked
   // anything. Both read as an ordinary call in the log.
   if (!asked || part.state === "input-streaming") {
-    return <ToolCallMarker part={part} />;
+    return <ToolCallMarker part={part} active={active} />;
   }
 
   if (part.state === "output-error" || part.state === "output-denied") {
-    return <ToolCallMarker part={part} />;
+    return <ToolCallMarker part={part} active={active} />;
   }
 
   const questionLabel = Object.entries(chat.questions).find(([name]) => name === asked.dimension)?.[1] ?? chat.question;
   const answered = part.state === "output-available" ? askPlayerAnswer(part.output) : undefined;
 
   return (
-    <div className="flex w-full max-w-md flex-col gap-3">
+    <div className="flex w-full max-w-md flex-col gap-3 rounded-xl border bg-card p-3 motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 sm:p-4">
       <Marker>
         <MarkerIcon>
           <CircleQuestionMarkIcon />

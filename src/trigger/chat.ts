@@ -4,6 +4,7 @@ import { stepCountIs } from "ai";
 import { chargeStep, hasCreditsToBuild, OUT_OF_CREDITS } from "@/libs/billing/ledger";
 import { getModelRates, priceStep } from "@/libs/billing/pricing";
 import { createGameSandbox } from "@/libs/daytona/utils";
+import { recordChatOutcome } from "@/libs/games/chat-delivery";
 import { loadGameMessages, loadGameOrgId, saveGameMessages, saveGameTurn } from "@/libs/games/chat-store";
 import { gameInstructions } from "@/libs/games/instructions";
 import { getGameModel, getGameModelId } from "@/libs/games/models";
@@ -97,7 +98,7 @@ export const gameChat = chat.agent({
     // the row back and puts the same question to the player a second time. A
     // turn that is refused below, or that dies part way, never reaches
     // `onTurnComplete` and would otherwise leave the answer nowhere.
-    await saveGameMessages({ gameId: chatId, messages: uiMessages });
+    await saveGameMessages({ gameId: chatId, messages: recordChatOutcome(uiMessages) });
 
     if (!getModelRates()) {
       return;
@@ -135,13 +136,14 @@ export const gameChat = chat.agent({
     // player can act on rather than something only a log would want.
     throw new Error(OUT_OF_CREDITS);
   },
-  onTurnComplete: async ({ chatId, uiMessages, chatAccessToken, lastEventId }) => {
+  onTurnComplete: async ({ chatId, uiMessages, chatAccessToken, lastEventId, finishReason, stopped }) => {
     const startedAt = performance.now();
+    const outcome = stopped ? "stopped" : finishReason === "error" ? "turnFailed" : "idle";
 
     try {
       await saveGameTurn({
         gameId: chatId,
-        messages: uiMessages,
+        messages: recordChatOutcome(uiMessages, outcome),
         chatAccessToken,
         chatLastEventId: lastEventId,
       });

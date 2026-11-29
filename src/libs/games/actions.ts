@@ -91,7 +91,7 @@ export async function createGame(prompt: string) {
       "app.action": "createGame",
     });
 
-    throw new Error("An active organization is required to create a game.");
+    return "organizationRequired" as const;
   }
 
   // Tags, not scope attributes: attributes reach spans and events but not logs,

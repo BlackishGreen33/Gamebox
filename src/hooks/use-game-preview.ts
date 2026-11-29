@@ -9,11 +9,18 @@ export function useGamePreview(gameId: string, revision: number) {
   return useQuery({
     queryKey: ["game-preview", gameId, revision],
     queryFn: async ({ signal }) => {
+      const requestedAt = Date.now();
       try {
         const { data } = await axios.get<unknown>(`/api/games/${gameId}/preview`, {
           signal,
+          timeout: 45_000,
         });
-        return { ...previewSchema.parse(data), revision };
+        return {
+          ...previewSchema.parse(data),
+          revision,
+          key: crypto.randomUUID(),
+          refreshAt: requestedAt + 59 * 60_000,
+        };
       } catch (error) {
         if (signal.aborted) throw error;
 

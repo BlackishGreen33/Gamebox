@@ -59,5 +59,9 @@ export async function saveGameTurn({
   chatAccessToken: string;
   chatLastEventId: string | undefined;
 }): Promise<void> {
-  await db.update(games).set({ messages, chatAccessToken, chatLastEventId }).where(eq(games.id, gameId));
+  // Trigger's failed-turn hook supplies an empty token.
+  await db
+    .update(games)
+    .set({ messages, chatAccessToken: chatAccessToken || undefined, chatLastEventId })
+    .where(eq(games.id, gameId));
 }

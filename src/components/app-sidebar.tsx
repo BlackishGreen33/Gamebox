@@ -30,10 +30,19 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { formatCredits } from "@/libs/billing/format";
 import type { Game } from "@/libs/db/schema";
 import { useI18n } from "@/libs/i18n/context";
+import { cn } from "@/utils/cn";
+
+export function MobileSidebarTrigger({ className }: { className?: string }) {
+  const { messages } = useI18n();
+  return (
+    <SidebarTrigger aria-label={messages.sidebar.toggle} className={cn("size-10 shrink-0 md:hidden", className)} />
+  );
+}
 
 export function AppSidebar({
   games,
@@ -44,8 +53,10 @@ export function AppSidebar({
   credits: bigint | null;
 }) {
   const pathname = usePathname();
+  const { setOpenMobile } = useSidebar();
   const { locale, messages } = useI18n();
   const { sidebar } = messages;
+  const closeMobile = () => setOpenMobile(false);
 
   return (
     <Sidebar collapsible="icon" mobileTitle={sidebar.title} mobileDescription={sidebar.description} {...props}>
@@ -60,7 +71,7 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton isActive={pathname === "/"} render={<Link href="/" />}>
+              <SidebarMenuButton isActive={pathname === "/"} render={<Link href="/" onNavigate={closeMobile} />}>
                 <SquarePenIcon />
                 <span>{sidebar.newGame}</span>
               </SidebarMenuButton>
@@ -80,7 +91,7 @@ export function AppSidebar({
                   <SidebarMenuItem key={game.id}>
                     <SidebarMenuButton
                       isActive={pathname === `/games/${game.id}`}
-                      render={<Link href={`/games/${game.id}`} />}
+                      render={<Link href={`/games/${game.id}`} onNavigate={closeMobile} />}
                     >
                       <span>{game.title}</span>
                     </SidebarMenuButton>
@@ -145,7 +156,10 @@ export function AppSidebar({
         {credits !== null && (
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton isActive={pathname === "/billing"} render={<Link href="/billing" />}>
+              <SidebarMenuButton
+                isActive={pathname === "/billing"}
+                render={<Link href="/billing" onNavigate={closeMobile} />}
+              >
                 <CoinsIcon />
                 <span>{sidebar.credits}</span>
               </SidebarMenuButton>
