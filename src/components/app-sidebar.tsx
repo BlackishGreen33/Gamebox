@@ -13,12 +13,21 @@ import {
   SettingsIcon,
   SquarePenIcon,
 } from "lucide-react";
-import dynamic from "next/dynamic";
 import Image from "next/image";
-import Link, { useLinkStatus } from "next/link";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, type RefObject, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  createContext,
+  type RefObject,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 
+import { ConversationSearch } from "@/components/conversation-search";
 import { GameMenu } from "@/components/game-menu";
 import { NameDialog } from "@/components/name-dialog";
 import { ProjectMenu } from "@/components/project-menu";
@@ -42,6 +51,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { formatCredits } from "@/libs/billing/format";
 import { conversationHref } from "@/libs/games/conversation-reference";
@@ -51,12 +61,9 @@ import type { GameChange, ProjectSidebarChange, SidebarChange } from "@/libs/gam
 import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
 
-const ConversationSearch = dynamic(() =>
-  import("@/components/conversation-search").then((module) => module.ConversationSearch),
-);
-
 type SidebarData = { games: SidebarGame[]; projects: SidebarProject[] };
 type ChangeGame = (gameId: string, change: GameChange) => Promise<void>;
+type Navigate = (href: string) => void;
 
 const ConversationsContext = createContext<(SidebarData & { changeGame: ChangeGame }) | null>(null);
 const composerFocus = atom<{ projectId: string | null } | null>(null);
@@ -117,9 +124,11 @@ export function useNewChatFocus(projectId: string | null, input: RefObject<HTMLT
 
 function NewChatLink({
   projectId = null,
+  navigate,
   ...props
-}: Omit<React.ComponentProps<typeof Link>, "href"> & {
+}: Omit<React.ComponentProps<typeof Link>, "href" | "onNavigate"> & {
   projectId?: string | null;
+  navigate: Navigate;
 }) {
   const { setOpenMobile } = useSidebar();
   const setComposerFocus = useSetAtom(composerFocus);
@@ -139,10 +148,12 @@ function NewChatLink({
       onFocus={prefetch}
       onTouchStart={prefetch}
       onNavigate={(event) => {
+        event.preventDefault();
         const location = window.location;
         if (location.pathname === "/") {
-          event.preventDefault();
           if (`${location.pathname}${location.search}` !== href) window.history.pushState(null, "", href);
+        } else {
+          navigate(href);
         }
         setOpenMobile(false);
         setComposerFocus({ projectId });
@@ -247,16 +258,28 @@ function WorkspaceSidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [navigating, startNavigation] = useTransition();
   const { isMobile, setOpenMobile } = useSidebar();
   const setComposerFocus = useSetAtom(composerFocus);
   const { locale, messages } = useI18n();
   const { conversations, sidebar } = messages;
   const [searchOpen, setSearchOpen] = useState(false);
   const [projectDialogOpen, setProjectDialogOpen] = useState(false);
-  const closeMobile = () => {
+  function navigate(href: string) {
+    if (`${window.location.pathname}${window.location.search}${window.location.hash}` === href) return;
+    startNavigation(() => router.push(href));
+  }
+  function openPage(href: string) {
     setComposerFocus(null);
     setOpenMobile(false);
-  };
+    navigate(href);
+  }
+  const followLink =
+    (href: string): NonNullable<React.ComponentProps<typeof Link>["onNavigate"]> =>
+    (event) => {
+      event.preventDefault();
+      openPage(href);
+    };
   const activeGames = games.filter(({ archived }) => !archived);
   const pinnedGames = activeGames.filter(({ pinned }) => pinned);
   const archivedGames = games.filter(({ archived }) => archived);
@@ -303,7 +326,7 @@ function WorkspaceSidebar({
                 render={
                   <ConversationLink
                     href={href}
-                    onNavigate={closeMobile}
+                    onNavigate={followLink(href)}
                     aria-current={pathname === href ? "page" : undefined}
                     eager={recentTargets.some(({ id }) => id === game.id)}
                   />
@@ -337,7 +360,7 @@ function WorkspaceSidebar({
         <SidebarHeader className="h-14 flex-row items-center justify-between px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2">
           <Link
             href="/"
-            onNavigate={closeMobile}
+            onNavigate={followLink("/")}
             className="flex items-center gap-2 group-data-[collapsible=icon]:hidden"
           >
             <Image src="/logo.svg" alt="" width={22} height={22} className="size-5.5" />
@@ -357,7 +380,7 @@ function WorkspaceSidebar({
                 <SidebarMenuButton
                   tooltip={sidebar.newGame}
                   isActive={pathname === "/"}
-                  render={<NewChatLink aria-current={pathname === "/" ? "page" : undefined} />}
+                  render={<NewChatLink navigate={navigate} aria-current={pathname === "/" ? "page" : undefined} />}
                   className="pointer-coarse:min-h-11"
                 >
                   <SquarePenIcon />
@@ -372,8 +395,6 @@ function WorkspaceSidebar({
                   aria-expanded={searchOpen}
                   className="pointer-coarse:min-h-11"
                   onClick={() => setSearchOpen(true)}
-                  onPointerEnter={warmSearch}
-                  onFocus={warmSearch}
                 >
                   <SearchIcon />
                   <span>{sidebar.search}</span>
@@ -415,7 +436,7 @@ function WorkspaceSidebar({
                             <SidebarMenuAction
                               showOnHover
                               className="right-7 pointer-coarse:right-12"
-                              render={<NewChatLink projectId={project.id} />}
+                              render={<NewChatLink projectId={project.id} navigate={navigate} />}
                               aria-label={newChatLabel}
                             >
                               <SquarePenIcon />
@@ -469,7 +490,7 @@ function WorkspaceSidebar({
                     <Link
                       href="/billing"
                       prefetch={false}
-                      onNavigate={closeMobile}
+                      onNavigate={followLink("/billing")}
                       aria-current={pathname === "/billing" ? "page" : undefined}
                     />
                   }
@@ -489,7 +510,7 @@ function WorkspaceSidebar({
                   <Link
                     href="/settings"
                     prefetch={pathname !== "/settings"}
-                    onNavigate={closeMobile}
+                    onNavigate={followLink("/settings")}
                     aria-current={pathname === "/settings" ? "page" : undefined}
                   />
                 }
@@ -502,17 +523,25 @@ function WorkspaceSidebar({
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      {searchOpen && (
-        <ConversationSearch
-          games={games}
-          onOpenChange={setSearchOpen}
-          onSelect={(id) => {
-            setSearchOpen(false);
-            closeMobile();
-            router.push(`/games/${id}`);
-          }}
-        />
+      {navigating && (
+        <div
+          role="status"
+          data-navigation-pending
+          className="pointer-events-none fixed top-2 left-1/2 z-60 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-popover px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-sm motion-safe:animate-in motion-safe:duration-100 motion-safe:fade-in-0"
+        >
+          <Spinner aria-hidden />
+          {sidebar.openingPage}
+        </div>
       )}
+      <ConversationSearch
+        games={games}
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        onSelect={(id) => {
+          setSearchOpen(false);
+          openPage(conversationHref({ gameId: id }));
+        }}
+      />
       {projectDialogOpen && (
         <NameDialog
           title={conversations.newProject}
@@ -526,11 +555,7 @@ function WorkspaceSidebar({
   );
 }
 
-function warmSearch() {
-  void import("@/components/conversation-search");
-}
-
-function ConversationLink({ eager, children, ...props }: React.ComponentProps<typeof Link> & { eager: boolean }) {
+function ConversationLink({ eager, ...props }: React.ComponentProps<typeof Link> & { eager: boolean }) {
   const [hasIntent, setHasIntent] = useState(false);
   const warm = () => setHasIntent(true);
 
@@ -541,22 +566,6 @@ function ConversationLink({ eager, children, ...props }: React.ComponentProps<ty
       onMouseEnter={warm}
       onFocus={warm}
       onTouchStart={warm}
-    >
-      <ConversationLinkPending />
-      {children}
-    </Link>
-  );
-}
-
-function ConversationLinkPending() {
-  const { pending } = useLinkStatus();
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "pointer-events-none absolute top-1/2 right-8 size-1.5 -translate-y-1/2 rounded-full bg-primary",
-        pending ? "opacity-100 transition-opacity delay-150 duration-150 motion-reduce:duration-0" : "opacity-0",
-      )}
     />
   );
 }

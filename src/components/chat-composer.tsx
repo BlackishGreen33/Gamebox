@@ -1,14 +1,24 @@
 "use client";
 
+import { useAtom } from "jotai";
 import { ArrowUpIcon, BoxIcon, LinkIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
-import { type ClipboardEvent, type Ref, useRef, useState } from "react";
+import { type ClipboardEvent, type DragEvent, type Ref, useRef, useState } from "react";
 
+import {
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentMedia,
+  AttachmentTitle,
+} from "@/components/ui/attachment";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
+import { emptyChatDraft, useChatDraft } from "@/hooks/use-chat-draft";
 import { useDefaultChatMode } from "@/hooks/use-chat-mode";
 import { type GameMode, gameModes, MAX_GAME_ASSET_BYTES } from "@/libs/games/chat-options";
 import { resolveConversationReference } from "@/libs/games/conversation-actions";
@@ -21,9 +31,8 @@ import {
 import { useI18n } from "@/libs/i18n/context";
 
 export function ChatComposer({
+  draftId,
   initialMode,
-  value,
-  onValueChange,
   onSubmit,
   onStop,
   streaming = false,
@@ -33,15 +42,15 @@ export function ChatComposer({
   pendingLabel,
   inputRef,
 }: {
+  draftId: string;
   initialMode?: GameMode;
-  value: string;
-  onValueChange: (value: string) => void;
   onSubmit: (
     value: string,
     mode: GameMode,
     attachment: FormData | undefined,
     references: ConversationReference[],
-  ) => Promise<boolean>;
+    onDelivered: () => void,
+  ) => Promise<void>;
   /** Cancels the turn in flight. Required for the button to offer a stop. */
   onStop?: () => void;
   /** A turn is in flight, so the submit button becomes a stop button. */
@@ -55,18 +64,18 @@ export function ChatComposer({
   const { messages } = useI18n();
   const { composer, chat, conversations } = messages;
   const [defaultMode] = useDefaultChatMode();
-  const [selectedMode, setSelectedMode] = useState(initialMode);
-  const mode = selectedMode ?? defaultMode;
-  const [asset, setAsset] = useState<File>();
-  const [fileError, setFileError] = useState<"invalidAsset" | "assetTooLarge">();
-  const [references, setReferences] = useState<{ reference: ConversationReference; title: string }[]>([]);
+  const [draft, setDraft] = useAtom(useChatDraft(draftId));
+  const { asset, references } = draft;
+  const mode = draft.mode ?? initialMode ?? defaultMode;
+  const [fileError, setFileError] = useState<"invalidAsset" | "assetTooLarge" | "oneAsset">();
   const [referenceError, setReferenceError] = useState<"referenceUnavailable" | "referenceLimit">();
   const [checkingReference, setCheckingReference] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const submittingRef = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const locked = disabled || submitting;
-  const prompt = value.trim();
+  const prompt = draft.prompt.trim();
   const canSubmit = prompt.length > 0 && !locked && !sendDisabled && !streaming && !fileError && !checkingReference;
   // Stop replaces send rather than sitting beside it, so the one button in the
   // corner always drives the turn: start it, then end it.
@@ -81,18 +90,14 @@ export function ChatComposer({
     try {
       const attachment = asset ? new FormData() : undefined;
       if (asset) attachment?.set("asset", asset);
-      if (
-        await onSubmit(
-          prompt,
-          mode,
-          attachment,
-          references.map(({ reference }) => reference),
-        )
-      ) {
-        setAsset(undefined);
-        setReferences([]);
-        setReferenceError(undefined);
-      }
+      setReferenceError(undefined);
+      await onSubmit(
+        prompt,
+        mode,
+        attachment,
+        references.map(({ reference }) => reference),
+        () => setDraft((current) => (current === draft ? { ...emptyChatDraft, mode: draft.mode } : current)),
+      );
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -116,7 +121,7 @@ export function ChatComposer({
     setCheckingReference(true);
     try {
       const title = await resolveConversationReference(reference);
-      setReferences((current) => [...current, { reference, title }]);
+      setDraft((current) => ({ ...current, references: [...current.references, { reference, title }] }));
     } catch {
       setReferenceError("referenceUnavailable");
     } finally {
@@ -132,9 +137,47 @@ export function ChatComposer({
     }
   }
 
+  function attachAsset(files: FileList | null) {
+    if (locked || !files?.length) return;
+    const file = files[0];
+    if (files.length > 1) setFileError("oneAsset");
+    else if (!/\.(glb|gltf)$/i.test(file.name)) setFileError("invalidAsset");
+    else if (file.size > MAX_GAME_ASSET_BYTES) setFileError("assetTooLarge");
+    else {
+      setFileError(undefined);
+      setDraft((current) => ({ ...current, asset: file }));
+    }
+  }
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = locked ? "none" : "copy";
+    if (!locked) setDragging(true);
+  }
+
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="w-full">
-      <InputGroup className="rounded-2xl bg-card shadow-xs has-disabled:bg-card has-disabled:opacity-100 motion-reduce:transition-none dark:bg-card dark:has-disabled:bg-card">
+      <InputGroup
+        className="relative rounded-2xl bg-card shadow-xs has-disabled:bg-card has-disabled:opacity-100 motion-reduce:transition-none dark:bg-card dark:has-disabled:bg-card"
+        onDragOver={handleDragOver}
+        onDragLeave={(event) => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+            setDragging(false);
+          }
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          setDragging(false);
+          attachAsset(event.dataTransfer.files);
+        }}
+      >
+        {dragging && !locked && (
+          <div className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-2xl border border-dashed border-primary bg-card/95 p-3 text-center text-sm font-medium text-primary">
+            {composer.dropAsset}
+          </div>
+        )}
         {(references.length > 0 || checkingReference) && (
           <div className="flex w-full flex-wrap items-center gap-1.5 px-3 pt-2.5">
             {references.map(({ reference, title }) => {
@@ -154,7 +197,10 @@ export function ChatComposer({
                       disabled={locked}
                       aria-label={removeLabel}
                       onClick={() => {
-                        setReferences((current) => current.filter((item) => conversationHref(item.reference) !== path));
+                        setDraft((current) => ({
+                          ...current,
+                          references: current.references.filter((item) => conversationHref(item.reference) !== path),
+                        }));
                         setReferenceError(undefined);
                       }}
                     >
@@ -168,31 +214,43 @@ export function ChatComposer({
           </div>
         )}
         {asset && (
-          <div className="mt-2.5 ml-3 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 self-start rounded-md border px-2 text-xs text-foreground">
-            <BoxIcon className="size-3.5 shrink-0" aria-hidden />
-            <span className="truncate">{asset.name}</span>
-            <ActionTooltip label={composer.removeAsset}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={locked}
-                aria-label={composer.removeAsset}
-                onClick={() => {
-                  setAsset(undefined);
-                  setFileError(undefined);
-                }}
-              >
-                <XIcon />
-              </Button>
-            </ActionTooltip>
-          </div>
+          <Attachment
+            size="xs"
+            state={submitting ? "uploading" : "idle"}
+            className="mt-2.5 ml-3 max-w-[calc(100%-1.5rem)] min-w-0 flex-nowrap self-start border-solid pr-1"
+          >
+            <AttachmentMedia>
+              <BoxIcon aria-hidden />
+            </AttachmentMedia>
+            <AttachmentContent>
+              <AttachmentTitle title={asset.name}>{asset.name}</AttachmentTitle>
+            </AttachmentContent>
+            <AttachmentActions>
+              <ActionTooltip label={composer.removeAsset}>
+                <AttachmentAction
+                  type="button"
+                  disabled={locked}
+                  aria-label={composer.removeAsset}
+                  className="pointer-coarse:size-11"
+                  onClick={() => {
+                    setDraft((current) => ({ ...current, asset: undefined }));
+                    setFileError(undefined);
+                  }}
+                >
+                  <XIcon />
+                </AttachmentAction>
+              </ActionTooltip>
+            </AttachmentActions>
+          </Attachment>
         )}
         <InputGroupTextarea
           ref={inputRef}
           name="prompt"
-          value={value}
-          onChange={(event) => onValueChange(event.target.value)}
+          value={draft.prompt}
+          onChange={(event) => {
+            const value = event.target.value;
+            setDraft((current) => ({ ...current, prompt: value }));
+          }}
           onKeyDown={handleKeyDown}
           onPaste={(event) => void attachReference(event)}
           readOnly={locked}
@@ -209,18 +267,8 @@ export function ChatComposer({
             accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
             aria-label={composer.attach}
             onChange={({ currentTarget }) => {
-              const file = currentTarget.files?.[0];
+              attachAsset(currentTarget.files);
               currentTarget.value = "";
-              if (!file) return;
-              setAsset(undefined);
-              if (!/\.(glb|gltf)$/i.test(file.name)) {
-                setFileError("invalidAsset");
-              } else if (file.size > MAX_GAME_ASSET_BYTES) {
-                setFileError("assetTooLarge");
-              } else {
-                setFileError(undefined);
-                setAsset(file);
-              }
             }}
           />
           <ActionTooltip label={composer.attach}>
@@ -241,7 +289,7 @@ export function ChatComposer({
             items={composer.modes}
             disabled={locked}
             onValueChange={(next) => {
-              if (next !== null) setSelectedMode(next);
+              if (next !== null) setDraft((current) => ({ ...current, mode: next }));
             }}
           >
             <ActionTooltip label={composer.mode}>
@@ -277,10 +325,10 @@ export function ChatComposer({
           </ActionTooltip>
         </InputGroupAddon>
       </InputGroup>
-      {submitting && (asset || pendingLabel) && (
+      {submitting && (asset || pendingLabel || references.length > 0) && (
         <p role="status" className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner aria-hidden />
-          {asset ? composer.uploading : pendingLabel}
+          {asset ? composer.uploading : (pendingLabel ?? conversations.checkingReference)}
         </p>
       )}
       {fileError && (

@@ -1,14 +1,17 @@
 "use client";
 
+import { useSetAtom } from "jotai";
 import { FolderIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { unstable_rethrow, useSearchParams } from "next/navigation";
-import { useRef, useState } from "react";
+import { unstable_rethrow, useRouter, useSearchParams } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
 
 import { MobileSidebarTrigger, useNewChatFocus, useSidebarProjects } from "@/components/app-sidebar";
 import { ChatComposer } from "@/components/chat-composer";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 import { createGame } from "@/libs/games/actions";
 import type { GameMode } from "@/libs/games/chat-options";
 import type { ConversationReference } from "@/libs/games/conversation-reference";
@@ -24,9 +27,12 @@ export function NewGameComposer() {
 
 function NewGameForm({ project }: { project?: SidebarProject }) {
   const { messages } = useI18n();
-  const [prompt, setPrompt] = useState("");
-  const [error, setError] = useState<Awaited<ReturnType<typeof createGame>> | "createFailed">();
+  const draftId = `new:${project?.id ?? ""}`;
+  const setDraft = useSetAtom(useChatDraft(draftId));
+  const [error, setError] = useState<Extract<Awaited<ReturnType<typeof createGame>>, string>>();
   const [pending, setPending] = useState(false);
+  const [opening, startOpening] = useTransition();
+  const router = useRouter();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useNewChatFocus(project?.id ?? null, inputRef);
 
@@ -35,6 +41,7 @@ function NewGameForm({ project }: { project?: SidebarProject }) {
     mode: GameMode,
     attachment: FormData | undefined,
     references: ConversationReference[],
+    onDelivered: () => void,
   ) {
     setError(undefined);
     setPending(true);
@@ -43,12 +50,15 @@ function NewGameForm({ project }: { project?: SidebarProject }) {
         projectId: project?.id,
         references: references.length ? references : undefined,
       });
-      if (result) setError(result);
-      return !result;
+      if (typeof result === "string") {
+        setError(result);
+        return;
+      }
+      onDelivered();
+      startOpening(() => router.push(`/games/${result.id}`));
     } catch (cause) {
       unstable_rethrow(cause);
       setError("createFailed");
-      return false;
     } finally {
       setPending(false);
     }
@@ -70,12 +80,18 @@ function NewGameForm({ project }: { project?: SidebarProject }) {
         </div>
         <div>
           <ChatComposer
+            draftId={draftId}
             inputRef={inputRef}
-            value={prompt}
-            onValueChange={setPrompt}
             onSubmit={handleSubmit}
             pendingLabel={messages.home.creating}
+            disabled={opening}
           />
+          {opening && (
+            <p role="status" className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+              <Spinner aria-hidden />
+              {messages.home.creating}
+            </p>
+          )}
           {error && (
             <p role="alert" className="mt-2 text-sm text-destructive">
               {error === "createFailed" || error === "organizationRequired"
@@ -103,9 +119,9 @@ function NewGameForm({ project }: { project?: SidebarProject }) {
                 variant="outline"
                 size="sm"
                 className="rounded-lg bg-transparent font-normal text-muted-foreground pointer-coarse:min-h-11"
-                disabled={pending}
+                disabled={pending || opening}
                 onClick={() => {
-                  setPrompt(suggestionPrompt);
+                  setDraft((current) => ({ ...current, prompt: suggestionPrompt }));
                   setError(undefined);
                   inputRef.current?.focus();
                 }}

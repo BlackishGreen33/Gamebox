@@ -1,6 +1,7 @@
 "use client";
 
 import { type DynamicToolUIPart, getToolName, isToolUIPart, type ToolUIPart, type UIMessage } from "ai";
+import { useSetAtom } from "jotai";
 import {
   BoxIcon,
   CheckIcon,
@@ -20,6 +21,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatMarkdown, CopyChatText, MessageAction } from "@/components/chat-markdown";
+import { chatMessageBlocks, ToolActivity, ToolCallMarker } from "@/components/chat-tool-activity";
 import { copyConversationLink, ForkDialog } from "@/components/conversation-dialogs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -55,20 +57,15 @@ import {
 } from "@/components/ui/questionnaire";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useGameChat } from "@/hooks/use-game-chat";
 import { uploadGameAsset } from "@/libs/games/actions";
-import { ASK_PLAYER, toolCallPath, toolResultStatus } from "@/libs/games/chat-delivery";
+import { ASK_PLAYER } from "@/libs/games/chat-delivery";
 import { type GameMode, readGameChatOptions } from "@/libs/games/chat-options";
 import { messageText } from "@/libs/games/conversation";
 import { prepareConversationContext } from "@/libs/games/conversation-actions";
-import {
-  conversationHref,
-  type ConversationReference,
-  isReferenceContext,
-  messageAnchor,
-} from "@/libs/games/conversation-reference";
+import { conversationHref, type ConversationReference, messageAnchor } from "@/libs/games/conversation-reference";
 import { useI18n } from "@/libs/i18n/context";
-import { cn } from "@/utils/cn";
 
 export function ChatThread({
   gameId,
@@ -87,7 +84,7 @@ export function ChatThread({
 }) {
   const { locale, messages: copy } = useI18n();
   const { chat, conversations } = copy;
-  const [prompt, setPrompt] = useState("");
+  const setDraft = useSetAtom(useChatDraft(gameId));
   const [forkAt, setForkAt] = useState<string>();
   const [referenceError, setReferenceError] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -129,6 +126,7 @@ export function ChatThread({
     mode: GameMode,
     attachment: FormData | undefined,
     references: ConversationReference[],
+    onDelivered: () => void,
   ) {
     setAssetError(undefined);
     setReferenceError(false);
@@ -139,7 +137,7 @@ export function ChatThread({
       } catch (error) {
         unstable_rethrow(error);
         setReferenceError(true);
-        return false;
+        return;
       }
     }
     let assetPath: string | undefined;
@@ -148,13 +146,13 @@ export function ChatThread({
         const upload = await uploadGameAsset(gameId, attachment);
         if (upload.error) {
           setAssetError(upload.error);
-          return false;
+          return;
         }
         assetPath = upload.path;
       } catch (error) {
         unstable_rethrow(error);
         setAssetError("assetUploadFailed");
-        return false;
+        return;
       }
     }
     void submitMessage(
@@ -165,9 +163,8 @@ export function ChatThread({
         gameboxReferences: references.length ? references : undefined,
       },
       context,
+      onDelivered,
     );
-    setPrompt("");
-    return true;
   }
 
   function downloadConversation() {
@@ -247,9 +244,12 @@ export function ChatThread({
                                 </Link>
                               );
                             })}
-                            {message.parts.map((part, index) => {
+                            {chatMessageBlocks(message.parts).map((part, index) => {
+                              const active = message.id === lastMessage?.id && busy;
+                              if (Array.isArray(part)) {
+                                return <ToolActivity key={part[0].toolCallId} parts={part} active={active} />;
+                              }
                               if (part.type === "text") {
-                                if (isReferenceContext(part.text, index)) return null;
                                 return message.role === "assistant" ? (
                                   <ChatMarkdown key={index} text={part.text} />
                                 ) : (
@@ -259,38 +259,18 @@ export function ChatThread({
                                 );
                               }
 
-                              // The one tool the player answers rather than
-                              // the sandbox: it gets a question card, not a
-                              // line in the log.
-                              if (isToolUIPart(part) && getToolName(part) === ASK_PLAYER) {
-                                return (
-                                  <AskPlayerCard
-                                    key={part.toolCallId}
-                                    part={part}
-                                    active={message.id === lastMessage?.id && busy}
-                                    onAnswer={
-                                      canAnswer && message.id === lastMessage?.id
-                                        ? (option) => void answerQuestion(part.toolCallId, option)
-                                        : undefined
-                                    }
-                                  />
-                                );
-                              }
-
-                              // Covers both halves of a call: the part starts as
-                              // the tool call and becomes the result in place, so
-                              // one marker tracks it from start to finish.
-                              if (isToolUIPart(part)) {
-                                return (
-                                  <ToolCallMarker
-                                    key={part.toolCallId}
-                                    part={part}
-                                    active={message.id === lastMessage?.id && busy}
-                                  />
-                                );
-                              }
-
-                              return null;
+                              return (
+                                <AskPlayerCard
+                                  key={part.toolCallId}
+                                  part={part}
+                                  active={active}
+                                  onAnswer={
+                                    canAnswer && message.id === lastMessage?.id
+                                      ? (option) => void answerQuestion(part.toolCallId, option)
+                                      : undefined
+                                  }
+                                />
+                              );
                             })}
                           </BubbleContent>
                         </Bubble>
@@ -307,9 +287,13 @@ export function ChatThread({
                                 label={chat.reusePrompt}
                                 disabled={composerDisabled}
                                 onClick={() => {
-                                  setPrompt((current) =>
-                                    current.trim() && current !== text ? `${current.trimEnd()}\n\n${text}` : text,
-                                  );
+                                  setDraft((current) => ({
+                                    ...current,
+                                    prompt:
+                                      current.prompt.trim() && current.prompt !== text
+                                        ? `${current.prompt.trimEnd()}\n\n${text}`
+                                        : text,
+                                  }));
                                   inputRef.current?.focus();
                                 }}
                               >
@@ -406,12 +390,11 @@ export function ChatThread({
           </div>
         )}
         <ChatComposer
+          draftId={gameId}
           initialMode={
             readGameChatOptions(initialMessages.findLast(({ role }) => role === "user")?.metadata)?.gameboxMode
           }
           inputRef={inputRef}
-          value={prompt}
-          onValueChange={setPrompt}
           onSubmit={handleSubmit}
           onStop={() => void stopGeneration()}
           streaming={canStop}
@@ -477,57 +460,6 @@ function MessageLinkScroll({ gameId }: { gameId: string }) {
     };
   }, [gameId, scrollToMessage]);
   return null;
-}
-
-/** One line per tool call: what the agent is doing to the game, and how it went. */
-function ToolCallMarker({ part, active = false }: { part: ToolUIPart | DynamicToolUIPart; active?: boolean }) {
-  const { messages } = useI18n();
-  const { chat } = messages;
-  const status = toolCallStatus(part.state);
-  const toolName = getToolName(part);
-  const verbs = Object.entries(chat.tools).find(([name]) => name === toolName)?.[1] ?? chat.working;
-  const target = toolCallPath(part.input);
-  const assetStatus = toolResultStatus(part);
-  const failed =
-    status === "failed" || assetStatus === "failed" || assetStatus === "needs_changes" || assetStatus === "unavailable";
-  const running = status === "active" && active;
-
-  return (
-    <Marker
-      className={cn("w-fit max-w-full text-xs", failed && "text-destructive")}
-      title={part.state === "output-error" ? part.errorText : undefined}
-    >
-      <MarkerIcon>
-        {running ? <Spinner aria-hidden="true" /> : status === "done" && !failed ? <CheckIcon /> : <CircleAlertIcon />}
-      </MarkerIcon>
-      <MarkerContent>
-        {status === "done" && !failed ? verbs.done : verbs.active}
-        {target && <span className="ml-1 text-foreground">{target}</span>}
-        {failed && ` (${chat.toolFailed})`}
-        {status === "active" && !running && ` (${chat.toolInterrupted})`}
-      </MarkerContent>
-    </Marker>
-  );
-}
-
-/**
- * The three states worth showing, out of the seven a tool part moves through.
- *
- * Everything before an output exists — streaming input, a complete call still
- * waiting, an approval round-trip — reads the same way to someone watching:
- * the agent is working on it. A denied call is a call that produced nothing,
- * so it lands with the errors.
- */
-function toolCallStatus(state: ToolUIPart["state"] | DynamicToolUIPart["state"]): "active" | "done" | "failed" {
-  switch (state) {
-    case "output-available":
-      return "done";
-    case "output-error":
-    case "output-denied":
-      return "failed";
-    default:
-      return "active";
-  }
 }
 
 /**

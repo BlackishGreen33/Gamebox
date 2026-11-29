@@ -4,7 +4,6 @@ import { enUS, zhCN, zhTW } from "@clerk/localizations";
 import { ClerkProvider } from "@clerk/nextjs";
 import { shadcn } from "@clerk/ui/themes";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Provider } from "jotai";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
 
@@ -43,13 +42,11 @@ export function AppProviders({ children, initialLocale }: { children: ReactNode;
       <PageTitle />
       <ClerkProvider appearance={clerkAppearance} localization={clerkLocalization[locale]} prefetchUI={false}>
         <ThemeProvider>
-          <Provider>
-            <QueryClientProvider client={queryClient}>
-              <TooltipProvider delay={400}>
-                <Toaster>{children}</Toaster>
-              </TooltipProvider>
-            </QueryClientProvider>
-          </Provider>
+          <QueryClientProvider client={queryClient}>
+            <TooltipProvider delay={400}>
+              <Toaster>{children}</Toaster>
+            </TooltipProvider>
+          </QueryClientProvider>
         </ThemeProvider>
       </ClerkProvider>
     </I18nContext.Provider>

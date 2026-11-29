@@ -23,7 +23,7 @@ import { describeError, elapsed } from "@/libs/observability";
 
 /**
  * Creates a game from the composer prompt, scopes it to the caller's active
- * organization, and navigates to it.
+ * organization, and returns its ID to the composer.
  *
  * The prompt is stored as the thread's opening message so it survives the
  * navigation without riding along in the URL; `ChatThread` asks for the reply
@@ -69,7 +69,7 @@ export async function createGame(
   const trimmedPrompt = typeof prompt === "string" ? prompt.trim() : "";
 
   if (!trimmedPrompt) {
-    return;
+    return "createFailed" as const;
   }
 
   const id = randomUUID();
@@ -151,12 +151,10 @@ export async function createGame(
     duration_ms: elapsed(startedAt),
   });
 
-  // The redirect below stays inside `app/(app)/layout.tsx`, so invalidate the
-  // router cache rather than let the sidebar render the games list it already
-  // has — the new game is missing from it.
+  // Refresh the shared workspace layout so the sidebar includes the new game.
   refresh();
 
-  redirect(`/games/${id}`);
+  return { id };
 }
 
 export async function uploadGameAsset(gameId: string, form: FormData) {

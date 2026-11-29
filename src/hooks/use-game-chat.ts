@@ -56,8 +56,16 @@ export function useGameChat({
   const [replayBase, setReplayBase] = useState<UIMessage>();
   const delivery = useRef({ confirmed: false, waitingForWorker: false, agentFailed: false, completed: false });
   const unsent = useRef<UIMessage | undefined>(undefined);
+  const onPromptDelivered = useRef<(() => void) | undefined>(undefined);
   const stopping = useRef(false);
   const recovery = useRef<AbortController | null>(null);
+
+  const confirmDelivery = useCallback(() => {
+    unsent.current = undefined;
+    const delivered = onPromptDelivered.current;
+    onPromptDelivered.current = undefined;
+    delivered?.();
+  }, []);
 
   const transport = useTriggerChatTransport<typeof gameChat>({
     task: "game-chat",
@@ -75,7 +83,7 @@ export function useGameChat({
       switch (event.type) {
         case "message-sent":
           if (event.source === "stop") return;
-          unsent.current = undefined;
+          confirmDelivery();
           delivery.current.confirmed = true;
           setPhase(delivery.current.waitingForWorker ? "waitingForWorker" : "queued");
           break;
@@ -196,7 +204,7 @@ export function useGameChat({
           return;
         }
 
-        if (snapshot.received) unsent.current = undefined;
+        if (snapshot.received) confirmDelivery();
         setMessages(restoredMessages);
         setReplayBase(undefined);
 
@@ -233,7 +241,7 @@ export function useGameChat({
         setPhase(unsent.current ? "sendUnconfirmed" : "connectionLost");
       }
     },
-    [gameId, onRestore, resumeStream, sendMessage, setMessages, transport],
+    [confirmDelivery, gameId, onRestore, resumeStream, sendMessage, setMessages, transport],
   );
 
   useEffect(() => {
@@ -281,8 +289,14 @@ export function useGameChat({
     }
   }
 
-  function submitMessage(text: string, metadata: GameChatOptions, context?: string) {
+  function submitMessage(
+    text: string,
+    metadata: GameChatOptions,
+    context: string | undefined,
+    onDelivered: () => void,
+  ) {
     keepReplayedParts();
+    onPromptDelivered.current = onDelivered;
     return sendMessage({
       parts: [{ type: "text", text }, ...(context ? [{ type: "text" as const, text: context }] : [])],
       metadata: { ...metadata, gameboxSentAt: new Date().toISOString() },

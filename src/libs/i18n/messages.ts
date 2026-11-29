@@ -28,6 +28,7 @@ const english = {
     search: "Find a conversation",
     searchPlaceholder: "Search by title…",
     searchEmpty: "No matching conversations.",
+    openingPage: "Opening page…",
     credits: "Credits",
   },
   settings: {
@@ -49,6 +50,8 @@ const english = {
   composer: {
     mode: "Chat mode",
     attach: "Attach 3D model",
+    dropAsset: "Drop a GLB or glTF model here",
+    oneAsset: "Attach one 3D model at a time.",
     removeAsset: "Remove attachment",
     uploading: "Uploading model…",
     invalidAsset: "Choose a GLB or a glTF 2.0 file with all resources embedded.",
@@ -93,6 +96,8 @@ const english = {
     turnFailed: "That turn didn't finish",
     toolFailed: "Failed",
     toolInterrupted: "Interrupted",
+    activity: "Agent activity",
+    activityCount: "{count} steps",
     tools: {
       read_file: { active: "Reading", done: "Read" },
       write_file: { active: "Writing", done: "Wrote" },
@@ -288,6 +293,7 @@ export const messages = {
       search: "查找对话",
       searchPlaceholder: "按标题搜索…",
       searchEmpty: "没有匹配的对话。",
+      openingPage: "正在打开页面…",
       credits: "额度",
     },
     settings: {
@@ -309,6 +315,8 @@ export const messages = {
     composer: {
       mode: "对话模式",
       attach: "添加 3D 模型",
+      dropAsset: "拖放 GLB 或 glTF 模型到这里",
+      oneAsset: "一次可添加一个 3D 模型。",
       removeAsset: "移除附件",
       uploading: "正在上传模型…",
       invalidAsset: "请选择 GLB，或已嵌入所有资源的 glTF 2.0 文件。",
@@ -353,6 +361,8 @@ export const messages = {
       turnFailed: "本轮生成未完成",
       toolFailed: "失败",
       toolInterrupted: "已中断",
+      activity: "Agent 工作记录",
+      activityCount: "{count} 个步骤",
       tools: {
         read_file: { active: "正在读取", done: "已读取" },
         write_file: { active: "正在写入", done: "已写入" },
@@ -542,6 +552,7 @@ export const messages = {
       search: "尋找對話",
       searchPlaceholder: "依標題搜尋…",
       searchEmpty: "找不到符合的對話。",
+      openingPage: "正在開啟頁面…",
       credits: "額度",
     },
     settings: {
@@ -563,6 +574,8 @@ export const messages = {
     composer: {
       mode: "對話模式",
       attach: "加入 3D 模型",
+      dropAsset: "將 GLB 或 glTF 模型拖放到這裡",
+      oneAsset: "一次可加入一個 3D 模型。",
       removeAsset: "移除附件",
       uploading: "正在上傳模型…",
       invalidAsset: "請選擇 GLB，或已嵌入所有資源的 glTF 2.0 檔案。",
@@ -607,6 +620,8 @@ export const messages = {
       turnFailed: "這一輪沒有生成完畢",
       toolFailed: "失敗",
       toolInterrupted: "已中斷",
+      activity: "Agent 工作紀錄",
+      activityCount: "{count} 個步驟",
       tools: {
         read_file: { active: "正在讀取", done: "已讀取" },
         write_file: { active: "正在寫入", done: "已寫入" },
