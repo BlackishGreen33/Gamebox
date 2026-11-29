@@ -41,7 +41,7 @@ export function AppProviders({ children, initialLocale }: { children: ReactNode;
   return (
     <I18nContext.Provider value={{ locale, messages, setLocale }}>
       <PageTitle />
-      <ClerkProvider appearance={clerkAppearance} localization={clerkLocalization[locale]}>
+      <ClerkProvider appearance={clerkAppearance} localization={clerkLocalization[locale]} prefetchUI={false}>
         <ThemeProvider>
           <Provider>
             <QueryClientProvider client={queryClient}>

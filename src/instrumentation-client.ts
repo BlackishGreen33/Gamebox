@@ -20,7 +20,6 @@ Sentry.init({
   environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT ?? process.env.NODE_ENV,
 
   integrations: [
-    Sentry.replayIntegration(),
     // The game runs in a cross-origin iframe, so none of its console output
     // reaches this window — this only picks up the app shell's own, and a
     // dependency's. `runtime/report.js` is what carries the game's failures
@@ -52,6 +51,21 @@ Sentry.init({
     return log;
   },
 });
+
+if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
+  const loadReplay = () => {
+    const installReplay = () =>
+      void import("@/libs/observability-replay").then(
+        ({ install }) => install(),
+        () => {},
+      );
+
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(installReplay, { timeout: 1500 });
+    else window.setTimeout(installReplay, 0);
+  };
+  if (document.readyState === "complete") loadReplay();
+  else window.addEventListener("load", loadReplay, { once: true });
+}
 
 // Turns App Router navigations into spans
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
