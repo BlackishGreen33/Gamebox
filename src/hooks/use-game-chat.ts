@@ -343,7 +343,10 @@ export function useGameChat({
     if (!signal) return;
     setPhase("checking");
     await stop();
-    if (!signal.aborted) await recover(signal, !outOfCredits, resend);
+    if (signal.aborted) return;
+    // The Trigger reader can still be unwinding when the AI SDK finishes stopping.
+    transport.dispose();
+    await recover(signal, !outOfCredits, resend);
   }
 
   async function stopGeneration() {
