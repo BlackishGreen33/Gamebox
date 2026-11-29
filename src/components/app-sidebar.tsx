@@ -309,8 +309,8 @@ function WorkspaceSidebar({
       setSearchOpen((open) => !open);
     }
 
-    window.addEventListener("keydown", handleSearch);
-    return () => window.removeEventListener("keydown", handleSearch);
+    document.addEventListener("keydown", handleSearch);
+    return () => document.removeEventListener("keydown", handleSearch);
   }, []);
 
   function renderRows(rows: SidebarGame[]) {
