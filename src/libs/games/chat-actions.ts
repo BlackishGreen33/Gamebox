@@ -119,9 +119,13 @@ async function readChannel(chatId: string, direction: "in" | "out", after?: stri
   );
   if (after !== undefined) url.searchParams.set("afterEventId", after);
 
+  const branch = process.env.TRIGGER_PREVIEW_BRANCH;
   const response = await fetch(url, {
     cache: "no-store",
-    headers: { Authorization: `Bearer ${process.env.TRIGGER_SECRET_KEY}` },
+    headers: {
+      Authorization: `Bearer ${process.env.TRIGGER_SECRET_KEY}`,
+      ...(branch && { "x-trigger-branch": branch }),
+    },
     signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) throw new Error(`Could not read the chat channel (${response.status})`);

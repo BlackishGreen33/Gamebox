@@ -67,7 +67,7 @@ function boundary(seqNum: number, resumeFrom: number | undefined, observedThroug
 }
 
 function channels(input: ReturnType<typeof submission>[], output: ReturnType<typeof boundary>[] = []) {
-  const fetchRecords = vi.fn(async (url: URL) => {
+  const fetchRecords = vi.fn(async (url: URL, _init?: RequestInit) => {
     const after = Number(url.searchParams.get("afterEventId") ?? -1);
     const records = url.pathname.endsWith("/in/records") ? input : output;
     return Response.json({ records: records.filter(({ seqNum }) => seqNum > after) });
@@ -81,7 +81,23 @@ beforeEach(() => {
   retrieveRun.mockResolvedValue({ status: "EXECUTING", isCompleted: false });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+it("reads the chat channels from the configured Trigger branch", async () => {
+  vi.stubEnv("TRIGGER_PREVIEW_BRANCH", "gamebox-demo");
+  authorize([prompt]);
+  const fetchRecords = channels([submission(0, prompt)]);
+
+  await restoreGameChat(gameId, "message-prompt");
+
+  expect(fetchRecords).toHaveBeenCalledTimes(2);
+  for (const [, init] of fetchRecords.mock.calls) {
+    expect(new Headers(init?.headers).get("x-trigger-branch")).toBe("gamebox-demo");
+  }
+});
 
 it("only starts an already stored opening prompt when Trigger has not received it", async () => {
   authorize([prompt]);
