@@ -1,9 +1,27 @@
 "use client";
 
-import { EllipsisIcon, PencilLineIcon, Trash2Icon } from "lucide-react";
-import { usePathname } from "next/navigation";
-import { useId, useRef, useState, useTransition } from "react";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  CheckIcon,
+  EllipsisIcon,
+  ExternalLinkIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FolderInputIcon,
+  GitForkIcon,
+  LinkIcon,
+  PencilLineIcon,
+  PinIcon,
+  PinOffIcon,
+  ShareIcon,
+  Trash2Icon,
+} from "lucide-react";
+import { unstable_rethrow, usePathname } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
 
+import { copyConversationLink, ForkDialog, ShareDialog } from "@/components/conversation-dialogs";
+import { NameDialog } from "@/components/name-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,204 +30,201 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { toast } from "@/components/ui/toast";
 import { deleteGame, renameGame } from "@/libs/games/actions";
-import { TITLE_MAX_LENGTH } from "@/libs/games/title";
+import { conversationHref } from "@/libs/games/conversation-reference";
+import { organizeGame } from "@/libs/games/organization-actions";
+import type { SidebarGame, SidebarProject } from "@/libs/games/queries";
 import { useI18n } from "@/libs/i18n/context";
 
-/**
- * What can be done to a game: rename it, or throw it away.
- *
- * Both go through a dialog rather than straight to the action. Renaming needs
- * one because it has something to collect; deleting needs one because it takes
- * the thread and the sandbox with it and there is no undo — hence an
- * `AlertDialog` for that one and a plain `Dialog` for the other.
- *
- * The title is a prop rather than state: every caller renders it from the row
- * and re-renders after a rename, so what is on screen is the server's answer
- * and this only holds what is being typed into the box.
- *
- * `trigger` is what opens the menu. The default suits a toolbar; the sidebar
- * passes a `SidebarMenuAction` instead, so the same menu can sit on a row that
- * reveals it on hover.
- */
-export function GameMenu({ gameId, title, trigger }: { gameId: string; title: string; trigger?: React.ReactElement }) {
+export function GameMenu({
+  game,
+  projects,
+  trigger,
+}: {
+  game: SidebarGame;
+  projects: SidebarProject[];
+  trigger?: React.ReactElement;
+}) {
   const { messages } = useI18n();
-  const { gameMenu } = messages;
+  const { chat, conversations, gameMenu } = messages;
   const pathname = usePathname();
-  const titleId = useId();
-  const titleInput = useRef<HTMLInputElement>(null);
   const cancelDelete = useRef<HTMLButtonElement>(null);
-  const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
-  const [name, setName] = useState(title);
-  const [failed, setFailed] = useState(false);
-  const [isPending, startTransition] = useTransition();
+  const [dialog, setDialog] = useState<"rename" | "delete" | "fork" | "share" | null>(null);
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  const [pending, startTransition] = useTransition();
 
-  // The box starts from what the game is called now, every time — a name
-  // abandoned in a previous open should not come back on the next one.
-  function openDialog(next: "rename" | "delete") {
-    setName(title);
-    setFailed(false);
-    setDialog(next);
-  }
+  const { id, title, archived, pinned, unread, projectId } = game;
+  const href = conversationHref({ gameId: id });
+  const close = () => setDialog(null);
 
-  // A running action owns the dialog: dismissing it mid-flight would leave the
-  // player with no sign of what happened, and in the delete's case with a page
-  // that is about to navigate out from under them anyway.
-  function handleOpenChange(open: boolean) {
-    if (!open && !isPending) {
-      setDialog(null);
-    }
-  }
-
-  function handleRename(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFailed(false);
-
+  function organize(change: Parameters<typeof organizeGame>[1]) {
     startTransition(async () => {
       try {
-        await renameGame(gameId, name);
-        setDialog(null);
+        await organizeGame(id, change);
       } catch {
-        // Server Action errors reach the browser stripped of their message in
-        // production, so there is nothing here worth showing verbatim — only
-        // that the name was not saved, and that trying again is reasonable.
-        setFailed(true);
+        toast.add({ title: conversations.changeFailed, type: "error" });
       }
     });
   }
-
-  function handleDelete() {
-    setFailed(false);
-
-    startTransition(async () => {
-      try {
-        // Whether the delete has to navigate is a question only the browser can
-        // answer, and this is where the answer is: the menu is on the game's own
-        // header and on every row of the sidebar, so the same click means "leave
-        // this page" in one place and "the list is one shorter" in the other.
-        //
-        // Nothing closes the dialog on success. Either the page is being left,
-        // or the row this menu belongs to is about to stop being rendered.
-        await deleteGame(gameId, pathname === `/games/${gameId}`);
-      } catch {
-        setFailed(true);
-      }
-    });
-  }
-
-  const trimmed = name.trim();
 
   return (
     <>
       <DropdownMenu>
-        {/* Named after the game rather than labelled "Game options", because
-            the sidebar puts one of these on every row and a screen reader
-            would otherwise read out a column of identical buttons. */}
         <DropdownMenuTrigger
           aria-label={gameMenu.options.replace("{title}", () => title)}
           render={trigger ?? <Button variant="ghost" size="icon-sm" />}
+          disabled={pending}
         >
           <EllipsisIcon />
         </DropdownMenuTrigger>
-        {/* Anchored to the trigger's right edge, which is the window's — a menu
-            aligned the other way would hang off the screen. */}
-        <DropdownMenuContent align="end" className="w-40 motion-safe:duration-150 motion-reduce:animate-none">
-          <DropdownMenuItem onClick={() => openDialog("rename")} className="motion-safe:transition-colors">
-            <PencilLineIcon />
-            {gameMenu.rename}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            variant="destructive"
-            onClick={() => openDialog("delete")}
-            className="motion-safe:transition-colors"
-          >
-            <Trash2Icon />
-            {gameMenu.delete}
-          </DropdownMenuItem>
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => setDialog("rename")}>
+              <PencilLineIcon />
+              {gameMenu.rename}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => organize({ kind: "pin", value: !pinned })}>
+              {pinned ? <PinOffIcon /> : <PinIcon />}
+              {pinned ? conversations.unpin : conversations.pin}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => organize({ kind: "unread", value: !unread })}>
+              {unread ? <EyeIcon /> : <EyeOffIcon />}
+              {unread ? conversations.markRead : conversations.markUnread}
+            </DropdownMenuItem>
+            {projects.length > 0 && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <FolderInputIcon />
+                  {conversations.moveToProject}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="max-w-60">
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem onClick={() => organize({ kind: "project", value: null })} disabled={!projectId}>
+                      {conversations.noProject}
+                    </DropdownMenuItem>
+                    {projects.map((project) => (
+                      <DropdownMenuItem
+                        key={project.id}
+                        onClick={() => organize({ kind: "project", value: project.id })}
+                        disabled={project.id === projectId}
+                      >
+                        <span className="truncate">{project.title}</span>
+                        {project.id === projectId && <CheckIcon className="ml-auto" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => setDialog("fork")}>
+              <GitForkIcon />
+              {conversations.fork}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setDialog("share")}>
+              <ShareIcon />
+              {conversations.share}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void copyConversationLink(href, chat.copied, chat.copyFailed)}>
+              <LinkIcon />
+              {conversations.copyReference}
+            </DropdownMenuItem>
+            <DropdownMenuItem render={<a href={href} target="_blank" rel="noreferrer" />}>
+              <ExternalLinkIcon />
+              {conversations.openInTab}
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => organize({ kind: "archive", value: !archived })}>
+              {archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+              {archived ? conversations.restore : conversations.archive}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => {
+                setDeleteFailed(false);
+                setDialog("delete");
+              }}
+            >
+              <Trash2Icon />
+              {gameMenu.delete}
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* Controlled and rendered outside the menu, which is how a dialog is
-          opened from one: the menu closes on click, taking anything inside it
-          with it. */}
-      <Dialog open={dialog === "rename"} onOpenChange={handleOpenChange}>
-        <DialogContent
-          initialFocus={titleInput}
-          closeLabel={messages.close}
-          className="motion-safe:duration-150 motion-reduce:animate-none"
-        >
-          <form onSubmit={handleRename} className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>{gameMenu.renameTitle}</DialogTitle>
-              <DialogDescription>{gameMenu.renameDescription}</DialogDescription>
-            </DialogHeader>
-            <Field>
-              <FieldLabel htmlFor={titleId}>{gameMenu.name}</FieldLabel>
-              <Input
-                id={titleId}
-                ref={titleInput}
-                name="title"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                // The same cap the server applies, so a long name is stopped
-                // while it is being typed rather than silently shortened after.
-                maxLength={TITLE_MAX_LENGTH}
-                disabled={isPending}
-              />
-            </Field>
-            {failed && <p className="text-sm text-destructive">{gameMenu.renameError}</p>}
-            <DialogFooter>
-              <DialogClose render={<Button variant="outline" />}>{messages.cancel}</DialogClose>
-              {/* `type` because Base UI buttons default to `button`, and
-                  `focusableWhenDisabled` so the press that disables this one
-                  does not drop focus out of the dialog. */}
-              <Button type="submit" disabled={!trimmed || isPending} focusableWhenDisabled>
-                {isPending && <Spinner aria-hidden="true" />}
-                {gameMenu.save}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog open={dialog === "delete"} onOpenChange={handleOpenChange}>
-        <AlertDialogContent initialFocus={cancelDelete} className="motion-safe:duration-150 motion-reduce:animate-none">
+      {dialog === "rename" && (
+        <NameDialog
+          title={gameMenu.renameTitle}
+          description={gameMenu.renameDescription}
+          label={gameMenu.save}
+          error={gameMenu.renameError}
+          initialValue={title}
+          onSave={async (name) => {
+            await renameGame(id, name);
+          }}
+          onClose={close}
+        />
+      )}
+      {dialog === "fork" && <ForkDialog reference={{ gameId: id }} title={title} onClose={close} />}
+      {dialog === "share" && <ShareDialog gameId={id} onClose={close} />}
+      <AlertDialog
+        open={dialog === "delete"}
+        onOpenChange={(open) => {
+          if (!open && !pending) close();
+        }}
+      >
+        <AlertDialogContent initialFocus={cancelDelete}>
           <AlertDialogHeader>
-            <AlertDialogMedia>
-              <Trash2Icon className="text-destructive" />
-            </AlertDialogMedia>
             <AlertDialogTitle>{gameMenu.deleteTitle.replace("{title}", () => title)}</AlertDialogTitle>
             <AlertDialogDescription>{gameMenu.deleteDescription}</AlertDialogDescription>
           </AlertDialogHeader>
-          {failed && <p className="text-sm text-destructive">{gameMenu.deleteError}</p>}
+          {deleteFailed && (
+            <p role="alert" className="text-sm text-destructive">
+              {gameMenu.deleteError}
+            </p>
+          )}
           <AlertDialogFooter>
-            <AlertDialogCancel ref={cancelDelete} disabled={isPending}>
+            <AlertDialogCancel ref={cancelDelete} disabled={pending}>
               {messages.cancel}
             </AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={handleDelete} disabled={isPending} focusableWhenDisabled>
-              {isPending && <Spinner aria-hidden="true" />}
+            <AlertDialogAction
+              variant="destructive"
+              disabled={pending}
+              focusableWhenDisabled
+              onClick={() => {
+                setDeleteFailed(false);
+                startTransition(async () => {
+                  try {
+                    await deleteGame(id, pathname === href);
+                    close();
+                  } catch (error) {
+                    unstable_rethrow(error);
+                    setDeleteFailed(true);
+                  }
+                });
+              }}
+            >
+              {pending && <Spinner aria-hidden />}
               {gameMenu.delete}
             </AlertDialogAction>
           </AlertDialogFooter>

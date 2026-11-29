@@ -1,6 +1,18 @@
 import type { UIMessage } from "ai";
 import { sql } from "drizzle-orm";
-import { bigint, index, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+
+import type { ConversationLine } from "@/libs/games/conversation";
+
+export const gameProjects = pgTable(
+  "game_projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id").notNull(),
+    title: text("title").notNull(),
+  },
+  (table) => [index("game_projects_org_id_idx").on(table.orgId)],
+);
 
 export const games = pgTable(
   "games",
@@ -9,6 +21,10 @@ export const games = pgTable(
     // Clerk organization id (`auth().orgId`), not a foreign key.
     orgId: text("org_id").notNull(),
     title: text("title").notNull(),
+    projectId: uuid("project_id").references(() => gameProjects.id, { onDelete: "set null" }),
+    // A historical link, resolved against the active organization when opened.
+    forkedFromId: uuid("forked_from_id"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     // The game's chat thread, in the `useChat` UI message format. One game has
     // exactly one thread, so it is stored inline rather than in its own table.
     messages: jsonb("messages")
@@ -36,11 +52,46 @@ export const games = pgTable(
     // Games are always read scoped to an org, usually newest first. The
     // leading org_id also serves plain `where org_id = ?` lookups.
     index("games_org_id_created_at_idx").on(table.orgId, table.createdAt.desc()),
+    index("games_project_id_idx").on(table.projectId),
   ],
 );
 
 export type Game = typeof games.$inferSelect;
 export type NewGame = typeof games.$inferInsert;
+
+export const gamePreferences = pgTable(
+  "game_preferences",
+  {
+    gameId: uuid("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    pinned: boolean("pinned").notNull().default(false),
+    unread: boolean("unread").notNull().default(false),
+  },
+  (table) => [primaryKey({ columns: [table.gameId, table.userId] })],
+);
+
+export const gameProjectPins = pgTable(
+  "game_project_pins",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => gameProjects.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.userId] })],
+);
+
+export const gameShares = pgTable("game_shares", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  gameId: uuid("game_id")
+    .notNull()
+    .unique()
+    .references(() => games.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  transcript: jsonb("transcript").$type<ConversationLine[]>().notNull(),
+});
 
 export const creditLedger = pgTable(
   "credit_ledger",

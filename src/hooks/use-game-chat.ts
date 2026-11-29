@@ -281,9 +281,12 @@ export function useGameChat({
     }
   }
 
-  function submitMessage(text: string, metadata: GameChatOptions) {
+  function submitMessage(text: string, metadata: GameChatOptions, context?: string) {
     keepReplayedParts();
-    return sendMessage({ text, metadata });
+    return sendMessage({
+      parts: [{ type: "text", text }, ...(context ? [{ type: "text" as const, text: context }] : [])],
+      metadata: { ...metadata, gameboxSentAt: new Date().toISOString() },
+    });
   }
 
   const streaming = status === "submitted" || status === "streaming";

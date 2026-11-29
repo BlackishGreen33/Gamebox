@@ -9,6 +9,8 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
 
 import { ThemeProvider } from "@/components/theme-provider";
+import { Toaster } from "@/components/ui/toast";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { I18nContext, useI18n } from "@/libs/i18n/context";
 import { type Locale, localeCookie } from "@/libs/i18n/locales";
 import { messages as translations } from "@/libs/i18n/messages";
@@ -42,7 +44,11 @@ export function AppProviders({ children, initialLocale }: { children: ReactNode;
       <ClerkProvider appearance={clerkAppearance} localization={clerkLocalization[locale]}>
         <ThemeProvider>
           <Provider>
-            <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+            <QueryClientProvider client={queryClient}>
+              <TooltipProvider delay={400}>
+                <Toaster>{children}</Toaster>
+              </TooltipProvider>
+            </QueryClientProvider>
           </Provider>
         </ThemeProvider>
       </ClerkProvider>

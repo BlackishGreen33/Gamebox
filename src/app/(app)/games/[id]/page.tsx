@@ -10,7 +10,13 @@ import { getGame } from "@/libs/games/queries";
 export default async function GamePage({ params }: PageProps<"/games/[id]">) {
   const [{ orgId }, { id }] = await Promise.all([auth.protect({ unauthenticatedUrl: "/sign-in" }), params]);
   const [game, credits] = await Promise.all([
-    getGame(id, { id: games.id, title: games.title, messages: games.messages, sandboxId: games.sandboxId }),
+    getGame(id, {
+      id: games.id,
+      title: games.title,
+      messages: games.messages,
+      sandboxId: games.sandboxId,
+      forkedFromId: games.forkedFromId,
+    }),
     getMeteredCreditBalance(orgId),
   ]);
 
@@ -23,6 +29,7 @@ export default async function GamePage({ params }: PageProps<"/games/[id]">) {
       key={game.id}
       gameId={game.id}
       title={game.title}
+      forkedFromId={game.forkedFromId}
       // What the thread opens with. It goes stale as the turn spends, which is
       // why it only decides whether to *offer* a turn — the agent decides
       // whether to run one, and says so itself when it won't.

@@ -2,6 +2,7 @@ import { type DynamicToolUIPart, getToolName, isToolUIPart, type ToolUIPart, typ
 import { z } from "zod";
 
 import { readGameChatOptions } from "@/libs/games/chat-options";
+import { isReferenceContext } from "@/libs/games/conversation-reference";
 
 export const ASK_PLAYER = "ask_player";
 
@@ -22,7 +23,8 @@ export function toolResultStatus(part: ToolUIPart | DynamicToolUIPart) {
 export function displayChatMessages(messages: UIMessage[]): UIMessage[] {
   return messages.map((message) => ({
     ...message,
-    parts: message.parts.flatMap((part): UIMessage["parts"] => {
+    parts: message.parts.flatMap((part, index): UIMessage["parts"] => {
+      if (part.type === "text" && isReferenceContext(part.text, index)) return [];
       if (part.type === "text") return [{ type: "text", text: part.text, state: part.state }];
       if (!isToolUIPart(part)) return [];
       if (getToolName(part) === ASK_PLAYER) return [part];

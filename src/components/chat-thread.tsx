@@ -8,18 +8,29 @@ import {
   CircleQuestionMarkIcon,
   Clock3Icon,
   DownloadIcon,
+  EllipsisIcon,
+  GitForkIcon,
+  LinkIcon,
   SquarePenIcon,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ChatComposer } from "@/components/chat-composer";
-import { ChatMarkdown, CopyChatText } from "@/components/chat-markdown";
+import { ChatMarkdown, CopyChatText, MessageAction } from "@/components/chat-markdown";
+import { copyConversationLink, ForkDialog } from "@/components/conversation-dialogs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import { Message, MessageAvatar, MessageContent, MessageFooter } from "@/components/ui/message";
 import {
@@ -29,6 +40,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
 } from "@/components/ui/message-scroller";
 import {
   Questionnaire,
@@ -46,6 +58,14 @@ import { useGameChat } from "@/hooks/use-game-chat";
 import { uploadGameAsset } from "@/libs/games/actions";
 import { ASK_PLAYER, toolCallPath, toolResultStatus } from "@/libs/games/chat-delivery";
 import { type GameMode, readGameChatOptions } from "@/libs/games/chat-options";
+import { messageText } from "@/libs/games/conversation";
+import { prepareConversationContext } from "@/libs/games/conversation-actions";
+import {
+  conversationHref,
+  type ConversationReference,
+  isReferenceContext,
+  messageAnchor,
+} from "@/libs/games/conversation-reference";
 import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
 
@@ -64,9 +84,11 @@ export function ChatThread({
   onRestore: (messages: UIMessage[], hasPreview: boolean) => void;
   onTurnComplete: (messages: UIMessage[]) => void;
 }) {
-  const { messages: copy } = useI18n();
-  const { chat } = copy;
+  const { locale, messages: copy } = useI18n();
+  const { chat, conversations } = copy;
   const [prompt, setPrompt] = useState("");
+  const [forkAt, setForkAt] = useState<string>();
+  const [referenceError, setReferenceError] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [assetError, setAssetError] = useState<
     "invalidAsset" | "assetTooLarge" | "assetTooComplex" | "assetUploadFailed"
@@ -94,9 +116,31 @@ export function ChatThread({
   const inBackground = phase === "waitingForWorker" || phase === "queued" || phase === "generating";
 
   const composerDisabled = pendingQuestion || outOfCredits || phase === "sessionClosed";
+  const showLocalTime = useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false,
+  );
+  const timeFormat = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
 
-  async function handleSubmit(value: string, mode: GameMode, attachment?: FormData) {
+  async function handleSubmit(
+    value: string,
+    mode: GameMode,
+    attachment: FormData | undefined,
+    references: ConversationReference[],
+  ) {
     setAssetError(undefined);
+    setReferenceError(false);
+    let context: string | undefined;
+    if (references.length) {
+      try {
+        context = await prepareConversationContext(gameId, references);
+      } catch (error) {
+        unstable_rethrow(error);
+        setReferenceError(true);
+        return false;
+      }
+    }
     let assetPath: string | undefined;
     if (attachment) {
       try {
@@ -112,7 +156,15 @@ export function ChatThread({
         return false;
       }
     }
-    void submitMessage(value, { gameboxMode: mode, gameboxAsset: assetPath });
+    void submitMessage(
+      value,
+      {
+        gameboxMode: mode,
+        gameboxAsset: assetPath,
+        gameboxReferences: references.length ? references : undefined,
+      },
+      context,
+    );
     setPrompt("");
     return true;
   }
@@ -145,15 +197,19 @@ export function ChatThread({
   return (
     <div className="flex h-full flex-col">
       <MessageScrollerProvider>
+        <MessageLinkScroll gameId={gameId} />
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
             <MessageScrollerContent className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
               {messages.map((message) => {
                 const text = messageText(message);
-                const asset = readGameChatOptions(message.metadata)?.gameboxAsset?.split("/").at(-1);
-                const showActions = text && !(message.role === "assistant" && message.id === lastMessage?.id && busy);
+                const options = readGameChatOptions(message.metadata);
+                const asset = options?.gameboxAsset?.split("/").at(-1);
+                const showActions =
+                  (text || message.parts.some(isToolUIPart)) &&
+                  !(message.role === "assistant" && message.id === lastMessage?.id && busy);
                 return (
-                  <MessageScrollerItem key={message.id} messageId={message.id}>
+                  <MessageScrollerItem key={message.id} id={messageAnchor(message.id)} messageId={message.id}>
                     <Message align={message.role === "user" ? "end" : "start"}>
                       {message.role === "assistant" && (
                         <MessageAvatar className="size-7 self-start rounded-md bg-transparent">
@@ -176,8 +232,23 @@ export function ChatThread({
                                 <span className="truncate">{asset.replace(/-[a-f0-9]{20}\.(?=glb$|gltf$)/, ".")}</span>
                               </span>
                             )}
+                            {options?.gameboxReferences?.map((reference, index) => {
+                              const href = conversationHref(reference);
+                              return (
+                                <Link
+                                  key={href}
+                                  href={href}
+                                  prefetch={false}
+                                  className="flex items-center gap-1.5 text-xs underline underline-offset-2"
+                                >
+                                  <LinkIcon className="size-3 shrink-0" aria-hidden />
+                                  {conversations.referenceNumber.replace("{number}", String(index + 1))}
+                                </Link>
+                              );
+                            })}
                             {message.parts.map((part, index) => {
                               if (part.type === "text") {
+                                if (isReferenceContext(part.text, index)) return null;
                                 return message.role === "assistant" ? (
                                   <ChatMarkdown key={index} text={part.text} />
                                 ) : (
@@ -223,17 +294,17 @@ export function ChatThread({
                           </BubbleContent>
                         </Bubble>
                         {showActions && (
-                          <MessageFooter className="gap-1 px-0">
-                            <CopyChatText text={text} />
-                            {message.role === "user" && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
+                          <MessageFooter className="gap-1 px-0 group-focus-within/message:opacity-100 group-has-aria-expanded/message:opacity-100 motion-safe:transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover/message:opacity-100">
+                            {showLocalTime && options?.gameboxSentAt && (
+                              <time dateTime={options.gameboxSentAt} className="mr-1 tabular-nums">
+                                {timeFormat.format(new Date(options.gameboxSentAt))}
+                              </time>
+                            )}
+                            {text && <CopyChatText text={text} />}
+                            {text && message.role === "user" && (
+                              <MessageAction
+                                label={chat.reusePrompt}
                                 disabled={composerDisabled}
-                                aria-label={chat.reusePrompt}
-                                title={chat.reusePrompt}
-                                className="text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                                 onClick={() => {
                                   setPrompt((current) =>
                                     current.trim() && current !== text ? `${current.trimEnd()}\n\n${text}` : text,
@@ -242,8 +313,33 @@ export function ChatThread({
                                 }}
                               >
                                 <SquarePenIcon />
-                              </Button>
+                              </MessageAction>
                             )}
+                            <DropdownMenu>
+                              <DropdownMenuTrigger render={<MessageAction label={conversations.messageOptions} />}>
+                                <EllipsisIcon />
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align={message.role === "user" ? "end" : "start"} className="w-48">
+                                <DropdownMenuGroup>
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      void copyConversationLink(
+                                        conversationHref({ gameId, messageId: message.id }),
+                                        chat.copied,
+                                        chat.copyFailed,
+                                      )
+                                    }
+                                  >
+                                    <LinkIcon />
+                                    {conversations.copyMessageReference}
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => setForkAt(message.id)}>
+                                    <GitForkIcon />
+                                    {conversations.fork}
+                                  </DropdownMenuItem>
+                                </DropdownMenuGroup>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </MessageFooter>
                         )}
                       </MessageContent>
@@ -325,6 +421,11 @@ export function ChatThread({
             {copy.composer[assetError]}
           </p>
         )}
+        {referenceError && (
+          <p role="alert" className="text-sm text-destructive">
+            {conversations.referenceUnavailable}
+          </p>
+        )}
         {messages.some((message) => message.role === "user") && (
           <div className="flex items-center gap-2">
             {phase === "checking" && (
@@ -345,12 +446,34 @@ export function ChatThread({
           </div>
         )}
       </div>
+      {forkAt && (
+        <ForkDialog reference={{ gameId, messageId: forkAt }} title={title} onClose={() => setForkAt(undefined)} />
+      )}
     </div>
   );
 }
 
-function messageText(message: UIMessage) {
-  return message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
+function noopSubscribe() {
+  return () => {};
+}
+
+function MessageLinkScroll({ gameId }: { gameId: string }) {
+  const { scrollToMessage } = useMessageScroller();
+  useEffect(() => {
+    let frame = 0;
+    function followLink() {
+      window.cancelAnimationFrame(frame);
+      const match = /^#message-([\w-]+)$/.exec(window.location.hash);
+      if (match) frame = window.requestAnimationFrame(() => scrollToMessage(match[1], { align: "center" }));
+    }
+    followLink();
+    window.addEventListener("hashchange", followLink);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("hashchange", followLink);
+    };
+  }, [gameId, scrollToMessage]);
+  return null;
 }
 
 /** One line per tool call: what the agent is doing to the game, and how it went. */

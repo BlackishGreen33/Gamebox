@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { conversationReference, MAX_CONVERSATION_REFERENCES } from "./conversation-reference";
+
 export const gameModes = ["auto", "chat", "plan", "build"] as const;
 export type GameMode = (typeof gameModes)[number];
 export const MAX_GAME_ASSET_BYTES = 4 * 1024 * 1024;
@@ -13,6 +15,8 @@ export const gameAssetPath = z
 const chatOptions = z.object({
   gameboxMode: z.enum(gameModes).optional(),
   gameboxAsset: gameAssetPath.optional(),
+  gameboxSentAt: z.iso.datetime().optional().catch(undefined),
+  gameboxReferences: z.array(conversationReference).max(MAX_CONVERSATION_REFERENCES).optional(),
 });
 
 export type GameChatOptions = z.infer<typeof chatOptions>;

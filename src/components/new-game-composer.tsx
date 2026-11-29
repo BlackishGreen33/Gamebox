@@ -1,5 +1,6 @@
 "use client";
 
+import { FolderIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
@@ -10,21 +11,31 @@ import { ChatComposer } from "@/components/chat-composer";
 import { Button } from "@/components/ui/button";
 import { createGame } from "@/libs/games/actions";
 import type { GameMode } from "@/libs/games/chat-options";
+import type { ConversationReference } from "@/libs/games/conversation-reference";
+import type { SidebarProject } from "@/libs/games/queries";
 import { suggestions } from "@/libs/games/suggestions";
 import { useI18n } from "@/libs/i18n/context";
 
-export function NewGameComposer() {
+export function NewGameComposer({ project }: { project?: Pick<SidebarProject, "id" | "title"> }) {
   const { messages } = useI18n();
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<Awaited<ReturnType<typeof createGame>> | "createFailed">();
   const [pending, setPending] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  async function handleSubmit(value: string, mode: GameMode, attachment?: FormData) {
+  async function handleSubmit(
+    value: string,
+    mode: GameMode,
+    attachment: FormData | undefined,
+    references: ConversationReference[],
+  ) {
     setError(undefined);
     setPending(true);
     try {
-      const result = await createGame(value, mode, attachment);
+      const result = await createGame(value, mode, attachment, {
+        projectId: project?.id,
+        references: references.length ? references : undefined,
+      });
       if (result) setError(result);
       return !result;
     } catch (cause) {
@@ -43,6 +54,12 @@ export function NewGameComposer() {
         <div className="flex flex-col items-center gap-3 text-center">
           <Image src="/logo.svg" alt="" width={48} height={48} className="mb-1 size-12" />
           <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">{messages.home.title}</h1>
+          {project && (
+            <p className="flex max-w-full items-center gap-1.5 text-sm text-muted-foreground">
+              <FolderIcon className="size-4 shrink-0" aria-hidden />
+              <span className="truncate">{project.title}</span>
+            </p>
+          )}
         </div>
         <div>
           <ChatComposer
@@ -56,7 +73,9 @@ export function NewGameComposer() {
             <p role="alert" className="mt-2 text-sm text-destructive">
               {error === "createFailed" || error === "organizationRequired"
                 ? messages.home[error]
-                : messages.composer[error]}
+                : error === "projectUnavailable" || error === "referenceUnavailable"
+                  ? messages.conversations[error]
+                  : messages.composer[error]}
               {error === "organizationRequired" && (
                 <>
                   {" "}

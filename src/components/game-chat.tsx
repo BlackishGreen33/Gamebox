@@ -1,15 +1,15 @@
 "use client";
 
 import type { UIMessage } from "ai";
-import { Gamepad2Icon, MessageSquareIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
+import { Gamepad2Icon, GitForkIcon, MessageSquareIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
-import { MobileSidebarTrigger } from "@/components/app-sidebar";
+import { HeaderGameMenu, MobileSidebarTrigger } from "@/components/app-sidebar";
 import { ChatThread } from "@/components/chat-thread";
-import { GameMenu } from "@/components/game-menu";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Spinner } from "@/components/ui/spinner";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -39,18 +39,20 @@ function PreviewLoading() {
 export function GameChat({
   gameId,
   title,
+  forkedFromId,
   credits,
   initialMessages,
   hasPreview,
 }: {
   gameId: string;
   title: string;
+  forkedFromId: string | null;
   credits: bigint | null;
   initialMessages: UIMessage[];
   hasPreview: boolean;
 }) {
   const {
-    messages: { preview },
+    messages: { conversations, preview },
   } = useI18n();
   const mobile = useIsMobile(true);
   const [view, setView] = useState<"chat" | "preview">("chat");
@@ -97,6 +99,16 @@ export function GameChat({
           </h1>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {forkedFromId && (
+            <Link
+              href={`/games/${forkedFromId}`}
+              className={buttonVariants({ variant: "ghost", size: "icon-sm", className: "text-muted-foreground" })}
+              aria-label={conversations.forkSource}
+              title={conversations.forkSource}
+            >
+              <GitForkIcon aria-hidden />
+            </Link>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -110,7 +122,7 @@ export function GameChat({
           >
             {previewOpen ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
           </Button>
-          <GameMenu gameId={gameId} title={title} />
+          <HeaderGameMenu gameId={gameId} />
         </div>
       </header>
       <div className="border-b border-border/70 px-4 py-2 md:hidden">

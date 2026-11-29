@@ -1,14 +1,22 @@
 "use client";
 
-import { ArrowUpIcon, BoxIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
-import { type Ref, useRef, useState } from "react";
+import { ArrowUpIcon, BoxIcon, LinkIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
+import { type ClipboardEvent, type Ref, useRef, useState } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
 import { useDefaultChatMode } from "@/hooks/use-chat-mode";
 import { type GameMode, gameModes, MAX_GAME_ASSET_BYTES } from "@/libs/games/chat-options";
+import { resolveConversationReference } from "@/libs/games/conversation-actions";
+import {
+  conversationHref,
+  type ConversationReference,
+  MAX_CONVERSATION_REFERENCES,
+  parseConversationLink,
+} from "@/libs/games/conversation-reference";
 import { useI18n } from "@/libs/i18n/context";
 
 export function ChatComposer({
@@ -27,7 +35,12 @@ export function ChatComposer({
   initialMode?: GameMode;
   value: string;
   onValueChange: (value: string) => void;
-  onSubmit: (value: string, mode: GameMode, attachment?: FormData) => Promise<boolean>;
+  onSubmit: (
+    value: string,
+    mode: GameMode,
+    attachment: FormData | undefined,
+    references: ConversationReference[],
+  ) => Promise<boolean>;
   /** Cancels the turn in flight. Required for the button to offer a stop. */
   onStop?: () => void;
   /** A turn is in flight, so the submit button becomes a stop button. */
@@ -39,18 +52,21 @@ export function ChatComposer({
   inputRef?: Ref<HTMLTextAreaElement>;
 }) {
   const { messages } = useI18n();
-  const { composer, chat } = messages;
+  const { composer, chat, conversations } = messages;
   const [defaultMode] = useDefaultChatMode();
   const [selectedMode, setSelectedMode] = useState(initialMode);
   const mode = selectedMode ?? defaultMode;
   const [asset, setAsset] = useState<File>();
   const [fileError, setFileError] = useState<"invalidAsset" | "assetTooLarge">();
+  const [references, setReferences] = useState<{ reference: ConversationReference; title: string }[]>([]);
+  const [referenceError, setReferenceError] = useState<"referenceUnavailable" | "referenceLimit">();
+  const [checkingReference, setCheckingReference] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const locked = disabled || submitting;
   const prompt = value.trim();
-  const canSubmit = prompt.length > 0 && !locked && !sendDisabled && !streaming && !fileError;
+  const canSubmit = prompt.length > 0 && !locked && !sendDisabled && !streaming && !fileError && !checkingReference;
   // Stop replaces send rather than sitting beside it, so the one button in the
   // corner always drives the turn: start it, then end it.
   const canStop = streaming && Boolean(onStop);
@@ -64,10 +80,46 @@ export function ChatComposer({
     try {
       const attachment = asset ? new FormData() : undefined;
       if (asset) attachment?.set("asset", asset);
-      if (await onSubmit(prompt, mode, attachment)) setAsset(undefined);
+      if (
+        await onSubmit(
+          prompt,
+          mode,
+          attachment,
+          references.map(({ reference }) => reference),
+        )
+      ) {
+        setAsset(undefined);
+        setReferences([]);
+        setReferenceError(undefined);
+      }
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
+    }
+  }
+
+  async function attachReference(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (locked) return;
+    const reference = parseConversationLink(event.clipboardData.getData("text/plain"), window.location.origin);
+    if (!reference) return;
+    event.preventDefault();
+    if (checkingReference) return;
+    setReferenceError(undefined);
+    const path = conversationHref(reference);
+    if (references.some((entry) => conversationHref(entry.reference) === path)) return;
+    if (references.length >= MAX_CONVERSATION_REFERENCES) {
+      setReferenceError("referenceLimit");
+      return;
+    }
+
+    setCheckingReference(true);
+    try {
+      const title = await resolveConversationReference(reference);
+      setReferences((current) => [...current, { reference, title }]);
+    } catch {
+      setReferenceError("referenceUnavailable");
+    } finally {
+      setCheckingReference(false);
     }
   }
 
@@ -82,6 +134,34 @@ export function ChatComposer({
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="w-full">
       <InputGroup className="rounded-2xl bg-card shadow-xs motion-reduce:transition-none dark:bg-card">
+        {(references.length > 0 || checkingReference) && (
+          <div className="flex w-full flex-wrap items-center gap-1.5 px-3 pt-2.5">
+            {references.map(({ reference, title }) => {
+              const path = conversationHref(reference);
+              return (
+                <Badge key={path} variant="outline" className="h-auto max-w-full gap-1.5 pr-1">
+                  <LinkIcon aria-hidden />
+                  <span className="min-w-0 truncate" title={title}>
+                    {title}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={locked}
+                    aria-label={conversations.removeReference.replace("{title}", () => title)}
+                    onClick={() => {
+                      setReferences((current) => current.filter((item) => conversationHref(item.reference) !== path));
+                      setReferenceError(undefined);
+                    }}
+                  >
+                    <XIcon />
+                  </Button>
+                </Badge>
+              );
+            })}
+            {checkingReference && <Spinner role="status" aria-label={conversations.checkingReference} />}
+          </div>
+        )}
         {asset && (
           <div className="mt-2.5 ml-3 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 self-start rounded-md border px-2 text-xs text-foreground">
             <BoxIcon className="size-3.5 shrink-0" aria-hidden />
@@ -107,6 +187,7 @@ export function ChatComposer({
           value={value}
           onChange={(event) => onValueChange(event.target.value)}
           onKeyDown={handleKeyDown}
+          onPaste={(event) => void attachReference(event)}
           readOnly={locked}
           aria-label={messages.chat.input}
           placeholder={placeholder ?? messages.home.prompt}
@@ -204,6 +285,11 @@ export function ChatComposer({
           >
             <XIcon />
           </Button>
+        </p>
+      )}
+      {referenceError && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {conversations[referenceError]}
         </p>
       )}
     </form>

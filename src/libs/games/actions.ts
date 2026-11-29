@@ -12,10 +12,12 @@ import { deleteGameSandboxes, discardUnlinkedSandbox, getGameSandbox, seedGameSa
 import { db, games } from "@/libs/db";
 import { GameAssetError, readGameAsset, saveGameAsset } from "@/libs/games/assets";
 import { authorizeGame } from "@/libs/games/authorize";
-import { readGameChatOptions } from "@/libs/games/chat-options";
+import { type GameChatOptions, readGameChatOptions } from "@/libs/games/chat-options";
 import { endGameChatSession } from "@/libs/games/chat-session";
 import { generateMessageId } from "@/libs/games/messages";
 import { getGameModelId } from "@/libs/games/models";
+import { findProjectInOrganization } from "@/libs/games/queries";
+import { collectConversationContext } from "@/libs/games/reference-context";
 import { truncateTitle } from "@/libs/games/title";
 import { describeError, elapsed } from "@/libs/observability";
 
@@ -30,11 +32,16 @@ import { describeError, elapsed } from "@/libs/observability";
  * Server Actions are reachable by direct POST, so the org is resolved from the
  * session here rather than trusted from the caller.
  */
-export async function createGame(prompt: string, mode = "auto", attachment?: FormData) {
+export async function createGame(
+  prompt: string,
+  mode = "auto",
+  attachment?: FormData,
+  options?: { projectId?: string; references?: GameChatOptions["gameboxReferences"] },
+) {
   const startedAt = performance.now();
   const { userId, orgId } = await auth();
 
-  if (!orgId) {
+  if (!orgId || !userId) {
     // Reachable by direct POST, per the note above, so this is as much a
     // security signal as a bug report: a caller with no active org asking for
     // a game is either a broken client or someone probing the action.
@@ -66,7 +73,17 @@ export async function createGame(prompt: string, mode = "auto", attachment?: For
   }
 
   const id = randomUUID();
+  const sentAt = new Date().toISOString();
   const { gameboxMode } = readGameChatOptions({ gameboxMode: mode }) ?? {};
+  const project = options?.projectId ? await findProjectInOrganization(options.projectId, orgId) : undefined;
+  if (options?.projectId && !project) return "projectUnavailable" as const;
+  const references = options?.references;
+  let context: string | undefined;
+  try {
+    if (references !== undefined) context = await collectConversationContext(orgId, references);
+  } catch {
+    return "referenceUnavailable" as const;
+  }
   if (attachment !== undefined && !(attachment instanceof FormData)) return "invalidAsset" as const;
   const file = attachment?.get("asset");
   if (attachment && !(file instanceof File)) return "invalidAsset" as const;
@@ -95,14 +112,18 @@ export async function createGame(prompt: string, mode = "auto", attachment?: For
     await db.insert(games).values({
       id,
       orgId,
+      projectId: project?.id,
       sandboxId: gameSandbox?.id,
       title: truncateTitle(trimmedPrompt.replace(/\s+/g, " ")),
       messages: [
         {
           id: generateMessageId(),
           role: "user",
-          parts: [{ type: "text", text: trimmedPrompt }],
-          metadata: { gameboxMode, gameboxAsset },
+          parts: [
+            { type: "text", text: trimmedPrompt },
+            ...(context ? [{ type: "text" as const, text: context }] : []),
+          ],
+          metadata: { gameboxMode, gameboxAsset, gameboxSentAt: sentAt, gameboxReferences: references },
         },
       ],
     });

@@ -8,6 +8,7 @@ import {
   restoreAssistantParts,
 } from "@/libs/games/chat-delivery";
 import { restoreGameChat } from "@/libs/games/chat-recovery";
+import { REFERENCE_CONTEXT_PREFIX } from "@/libs/games/conversation-reference";
 
 const { getGame, retrieveRun } = vi.hoisted(() => ({ getGame: vi.fn(), retrieveRun: vi.fn() }));
 
@@ -163,13 +164,18 @@ it("restores an accepted answer past an older completion without repeating the q
   expect(restoreAssistantParts(replay, restoredQuestion)).toBe(replay);
 });
 
-it("restores the mode and attachment when a follow-up message reached Trigger before Postgres", async () => {
+it("restores follow-up settings and reference links while hiding the excerpts from the browser", async () => {
   const finished: UIMessage = { id: "a1", role: "assistant", parts: [{ type: "text", text: "Ready" }] };
+  const visiblePart = { type: "text", text: "Use my model" } as const;
   const next: UIMessage = {
     id: "next",
     role: "user",
-    parts: [{ type: "text", text: "Use my model" }],
-    metadata: { gameboxMode: "build", gameboxAsset: "assets/hero.glb" },
+    parts: [visiblePart, { type: "text", text: `${REFERENCE_CONTEXT_PREFIX}Earlier conversation` }],
+    metadata: {
+      gameboxMode: "build",
+      gameboxAsset: "assets/hero.glb",
+      gameboxReferences: [{ gameId, messageId: prompt.id }],
+    },
   };
   saveGame([prompt, finished], "4");
   channels([submission(0, prompt), submission(1, next)], [boundary(4, 0, 0)]);
@@ -177,7 +183,7 @@ it("restores the mode and attachment when a follow-up message reached Trigger be
   await expect(restore("message-next")).resolves.toMatchObject({
     phase: "queued",
     received: true,
-    messages: [prompt, finished, next],
+    messages: [prompt, finished, { ...next, parts: [visiblePart] }],
   });
 });
 
