@@ -158,6 +158,20 @@ it("keeps the tool limits and attachment across a planning question and a later 
       [],
       expect.arrayContaining(["write_file", "create_blender_asset", "inspect_blender_asset", "optimize_blender_asset"]),
     ]);
+    expect(model.doStreamCalls.at(-1)?.tools?.find(({ name }) => name === "create_blender_asset")).toMatchObject({
+      inputSchema: {
+        properties: {
+          parts: {
+            items: {
+              properties: {
+                size: { items: { type: "number" }, minItems: 3, maxItems: 3 },
+                position: { items: { type: "number" }, minItems: 3, maxItems: 3 },
+              },
+            },
+          },
+        },
+      },
+    });
     for (const call of model.doStreamCalls) {
       expect(call.prompt).toEqual(
         expect.arrayContaining([

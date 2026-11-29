@@ -22,10 +22,8 @@ export const blenderAsset = z.object({
     .array(
       z.object({
         shape: z.enum(["box", "sphere", "cylinder", "cone"]),
-        size: z.tuple([dimension, dimension, dimension]).describe("Width, height, depth in metres."),
-        position: z
-          .tuple([coordinate, coordinate, coordinate])
-          .describe("Center in Three.js X, Y (up), Z coordinates."),
+        size: z.array(dimension).length(3).describe("Width, height, depth in metres."),
+        position: z.array(coordinate).length(3).describe("Center in Three.js X, Y (up), Z coordinates."),
         yaw: z.number().finite().min(-360).max(360).optional().describe("Rotation around Y in degrees."),
         color: z
           .string()
