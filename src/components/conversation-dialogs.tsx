@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import {
   forkGame,
   getConversationShare,
@@ -121,25 +122,27 @@ export function ShareDialog({ gameId, onClose }: { gameId: string; onClose: () =
         {path && (
           <div className="flex gap-2">
             <Input aria-label={conversations.shareLink} readOnly value={new URL(path, window.location.origin).href} />
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label={conversations.copyLink}
-              title={conversations.copyLink}
-              onClick={() => void copyConversationLink(path, chat.copied, chat.copyFailed)}
-            >
-              <CopyIcon />
-            </Button>
-            <a
-              href={path}
-              target="_blank"
-              rel="noreferrer"
-              className={buttonVariants({ variant: "outline", size: "icon" })}
-              aria-label={conversations.openShare}
-              title={conversations.openShare}
-            >
-              <ExternalLinkIcon aria-hidden />
-            </a>
+            <ActionTooltip label={conversations.copyLink}>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={conversations.copyLink}
+                onClick={() => void copyConversationLink(path, chat.copied, chat.copyFailed)}
+              >
+                <CopyIcon />
+              </Button>
+            </ActionTooltip>
+            <ActionTooltip label={conversations.openShare}>
+              <a
+                href={path}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: "outline", size: "icon" })}
+                aria-label={conversations.openShare}
+              >
+                <ExternalLinkIcon aria-hidden />
+              </a>
+            </ActionTooltip>
           </div>
         )}
         {failed && (

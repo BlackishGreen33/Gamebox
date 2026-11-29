@@ -25,24 +25,39 @@ import {
 import { SidebarMenuAction } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { organizeProject } from "@/libs/games/organization-actions";
 import type { SidebarProject } from "@/libs/games/queries";
+import type { ProjectSidebarChange } from "@/libs/games/sidebar-change";
 import { useI18n } from "@/libs/i18n/context";
 
-export function ProjectMenu({ project, hasChats }: { project: SidebarProject; hasChats: boolean }) {
+export function ProjectMenu({
+  project,
+  hasChats,
+  onOrganize,
+}: {
+  project: SidebarProject;
+  hasChats: boolean;
+  onOrganize: (change: ProjectSidebarChange) => Promise<void>;
+}) {
   const {
     messages: { cancel, gameMenu, conversations },
   } = useI18n();
   const [dialog, setDialog] = useState<"rename" | "remove" | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startRemove] = useTransition();
   const cancelRemove = useRef<HTMLButtonElement>(null);
   const { id, title, pinned } = project;
+  const optionsLabel = conversations.projectOptions.replace("{title}", () => title);
   const close = () => setDialog(null);
 
-  function organize(change: Parameters<typeof organizeProject>[0]) {
-    startTransition(async () => {
+  function organize(change: ProjectSidebarChange) {
+    void onOrganize(change).catch(() => toast.add({ title: conversations.changeFailed, type: "error" }));
+  }
+
+  function remove() {
+    startRemove(async () => {
       try {
-        await organizeProject(change);
+        await organizeProject({ kind: "remove", id });
         close();
       } catch {
         toast.add({ title: conversations.changeFailed, type: "error" });
@@ -53,13 +68,11 @@ export function ProjectMenu({ project, hasChats }: { project: SidebarProject; ha
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger
-          render={<SidebarMenuAction showOnHover />}
-          aria-label={conversations.projectOptions.replace("{title}", () => title)}
-          disabled={pending}
-        >
-          <EllipsisIcon />
-        </DropdownMenuTrigger>
+        <ActionTooltip label={optionsLabel}>
+          <DropdownMenuTrigger render={<SidebarMenuAction showOnHover />} aria-label={optionsLabel}>
+            <EllipsisIcon />
+          </DropdownMenuTrigger>
+        </ActionTooltip>
         <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => setDialog("rename")}>
@@ -107,12 +120,7 @@ export function ProjectMenu({ project, hasChats }: { project: SidebarProject; ha
             <AlertDialogCancel ref={cancelRemove} disabled={pending}>
               {cancel}
             </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => organize({ kind: "remove", id })}
-              disabled={pending}
-              focusableWhenDisabled
-            >
+            <AlertDialogAction variant="destructive" onClick={remove} disabled={pending} focusableWhenDisabled>
               {pending && <Spinner aria-hidden />}
               {conversations.removeProject}
             </AlertDialogAction>

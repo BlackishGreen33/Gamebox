@@ -6,8 +6,9 @@ import { type ClipboardEvent, type Ref, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { useDefaultChatMode } from "@/hooks/use-chat-mode";
 import { type GameMode, gameModes, MAX_GAME_ASSET_BYTES } from "@/libs/games/chat-options";
 import { resolveConversationReference } from "@/libs/games/conversation-actions";
@@ -133,29 +134,33 @@ export function ChatComposer({
 
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="w-full">
-      <InputGroup className="rounded-2xl bg-card shadow-xs motion-reduce:transition-none dark:bg-card">
+      <InputGroup className="rounded-2xl bg-card shadow-xs has-disabled:bg-card has-disabled:opacity-100 motion-reduce:transition-none dark:bg-card dark:has-disabled:bg-card">
         {(references.length > 0 || checkingReference) && (
           <div className="flex w-full flex-wrap items-center gap-1.5 px-3 pt-2.5">
             {references.map(({ reference, title }) => {
               const path = conversationHref(reference);
+              const removeLabel = conversations.removeReference.replace("{title}", () => title);
               return (
                 <Badge key={path} variant="outline" className="h-auto max-w-full gap-1.5 pr-1">
                   <LinkIcon aria-hidden />
                   <span className="min-w-0 truncate" title={title}>
                     {title}
                   </span>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    disabled={locked}
-                    aria-label={conversations.removeReference.replace("{title}", () => title)}
-                    onClick={() => {
-                      setReferences((current) => current.filter((item) => conversationHref(item.reference) !== path));
-                      setReferenceError(undefined);
-                    }}
-                  >
-                    <XIcon />
-                  </Button>
+                  <ActionTooltip label={removeLabel}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      disabled={locked}
+                      aria-label={removeLabel}
+                      onClick={() => {
+                        setReferences((current) => current.filter((item) => conversationHref(item.reference) !== path));
+                        setReferenceError(undefined);
+                      }}
+                    >
+                      <XIcon />
+                    </Button>
+                  </ActionTooltip>
                 </Badge>
               );
             })}
@@ -166,19 +171,21 @@ export function ChatComposer({
           <div className="mt-2.5 ml-3 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 self-start rounded-md border px-2 text-xs text-foreground">
             <BoxIcon className="size-3.5 shrink-0" aria-hidden />
             <span className="truncate">{asset.name}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={locked}
-              aria-label={composer.removeAsset}
-              onClick={() => {
-                setAsset(undefined);
-                setFileError(undefined);
-              }}
-            >
-              <XIcon />
-            </Button>
+            <ActionTooltip label={composer.removeAsset}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={locked}
+                aria-label={composer.removeAsset}
+                onClick={() => {
+                  setAsset(undefined);
+                  setFileError(undefined);
+                }}
+              >
+                <XIcon />
+              </Button>
+            </ActionTooltip>
           </div>
         )}
         <InputGroupTextarea
@@ -216,55 +223,58 @@ export function ChatComposer({
               }
             }}
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={locked}
-            aria-label={composer.attach}
-            title={composer.attach}
-            onClick={() => fileInput.current?.click()}
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-          >
-            <PaperclipIcon />
-          </Button>
-          <NativeSelect
-            aria-label={composer.mode}
-            size="sm"
-            value={mode}
-            disabled={locked}
-            className="[&_select]:border-transparent [&_select]:text-xs pointer-coarse:[&_select]:min-h-11"
-            onChange={({ currentTarget }) => {
-              setSelectedMode(gameModes.find((item) => item === currentTarget.value));
-            }}
-          >
-            {gameModes.map((item) => (
-              <NativeSelectOption key={item} value={item}>
-                {composer.modes[item]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          {canStop ? (
+          <ActionTooltip label={composer.attach}>
             <Button
               type="button"
-              size="icon-lg"
-              onClick={onStop}
-              aria-label={chat.stop}
-              className="ml-auto rounded-full"
+              variant="ghost"
+              size="icon-sm"
+              disabled={locked}
+              aria-label={composer.attach}
+              onClick={() => fileInput.current?.click()}
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             >
-              <SquareIcon className="fill-current" />
+              <PaperclipIcon />
             </Button>
-          ) : (
+          </ActionTooltip>
+          <Select<GameMode>
+            value={mode}
+            items={composer.modes}
+            disabled={locked}
+            onValueChange={(next) => {
+              if (next !== null) setSelectedMode(next);
+            }}
+          >
+            <ActionTooltip label={composer.mode}>
+              <SelectTrigger
+                aria-label={composer.mode}
+                size="sm"
+                className="border-transparent text-xs hover:bg-muted data-popup-open:bg-muted dark:bg-transparent dark:hover:bg-muted pointer-coarse:min-h-11"
+              >
+                <SelectValue />
+              </SelectTrigger>
+            </ActionTooltip>
+            <SelectContent side="top" align="start" alignItemWithTrigger={false} className="motion-reduce:animate-none">
+              <SelectGroup>
+                {gameModes.map((item) => (
+                  <SelectItem key={item} value={item} className="pointer-coarse:min-h-11">
+                    {composer.modes[item]}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <ActionTooltip label={canStop ? chat.stop : chat.send}>
             <Button
-              type="submit"
+              type={canStop ? "button" : "submit"}
               size="icon-lg"
-              disabled={!canSubmit}
-              aria-label={chat.send}
-              className="ml-auto rounded-full"
+              onClick={canStop ? onStop : undefined}
+              disabled={!canStop && !canSubmit}
+              aria-label={canStop ? chat.stop : chat.send}
+              className="ml-auto rounded-full pointer-coarse:size-11"
             >
-              <ArrowUpIcon />
+              {canStop ? <SquareIcon className="fill-current" /> : <ArrowUpIcon />}
             </Button>
-          )}
+          </ActionTooltip>
         </InputGroupAddon>
       </InputGroup>
       {submitting && (asset || pendingLabel) && (
@@ -276,15 +286,17 @@ export function ChatComposer({
       {fileError && (
         <p role="alert" className="mt-2 flex items-center justify-between gap-2 text-sm text-destructive">
           {composer[fileError]}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={messages.close}
-            onClick={() => setFileError(undefined)}
-          >
-            <XIcon />
-          </Button>
+          <ActionTooltip label={messages.close}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={messages.close}
+              onClick={() => setFileError(undefined)}
+            >
+              <XIcon />
+            </Button>
+          </ActionTooltip>
         </p>
       )}
       {referenceError && (

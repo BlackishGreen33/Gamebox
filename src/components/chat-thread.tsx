@@ -54,6 +54,7 @@ import {
   QuestionnaireTitle,
 } from "@/components/ui/questionnaire";
 import { Spinner } from "@/components/ui/spinner";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { useGameChat } from "@/hooks/use-game-chat";
 import { uploadGameAsset } from "@/libs/games/actions";
 import { ASK_PLAYER, toolCallPath, toolResultStatus } from "@/libs/games/chat-delivery";
@@ -349,7 +350,9 @@ export function ChatThread({
               })}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <MessageScrollerButton aria-label={chat.scrollToEnd} />
+          <ActionTooltip label={chat.scrollToEnd}>
+            <MessageScrollerButton aria-label={chat.scrollToEnd} />
+          </ActionTooltip>
         </MessageScroller>
       </MessageScrollerProvider>
       <div className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-3 px-4 pb-4">

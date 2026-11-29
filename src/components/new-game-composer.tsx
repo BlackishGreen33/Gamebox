@@ -3,10 +3,10 @@
 import { FolderIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { unstable_rethrow } from "next/navigation";
+import { unstable_rethrow, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 
-import { MobileSidebarTrigger } from "@/components/app-sidebar";
+import { MobileSidebarTrigger, useNewChatFocus, useSidebarProjects } from "@/components/app-sidebar";
 import { ChatComposer } from "@/components/chat-composer";
 import { Button } from "@/components/ui/button";
 import { createGame } from "@/libs/games/actions";
@@ -16,12 +16,19 @@ import type { SidebarProject } from "@/libs/games/queries";
 import { suggestions } from "@/libs/games/suggestions";
 import { useI18n } from "@/libs/i18n/context";
 
-export function NewGameComposer({ project }: { project?: Pick<SidebarProject, "id" | "title"> }) {
+export function NewGameComposer() {
+  const projectId = useSearchParams().get("project");
+  const project = useSidebarProjects()?.find(({ id }) => id === projectId);
+  return <NewGameForm key={project?.id} project={project} />;
+}
+
+function NewGameForm({ project }: { project?: SidebarProject }) {
   const { messages } = useI18n();
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<Awaited<ReturnType<typeof createGame>> | "createFailed">();
   const [pending, setPending] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  useNewChatFocus(project?.id ?? null, inputRef);
 
   async function handleSubmit(
     value: string,

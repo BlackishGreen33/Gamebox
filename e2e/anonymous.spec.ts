@@ -24,7 +24,12 @@ test("language selection updates the page and survives reloads and auth navigati
     requests.push(route.request().method());
     return route.abort();
   });
-  await page.getByRole("combobox", { name: "Language" }).selectOption("zh-CN");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("option", { name: "English", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("combobox", { name: "Language" })).toBeFocused();
+  await page.getByRole("combobox", { name: "Language" }).click();
+  await page.getByRole("option", { name: "简体中文" }).click();
   await expect(language).toHaveAttribute("lang", "zh-CN");
   await expect(page).toHaveTitle("Gamebox | 用 AI 制作 3D 游戏");
   await expect(page.getByRole("combobox", { name: "语言" })).toBeFocused();
@@ -33,15 +38,17 @@ test("language selection updates the page and survives reloads and auth navigati
   await page.unroute(sameOrigin);
   await page.reload();
   const simplifiedSelector = page.getByRole("combobox", { name: "语言" });
-  await expect(simplifiedSelector).toHaveValue("zh-CN");
-  await simplifiedSelector.selectOption("zh-TW");
+  await expect(simplifiedSelector.getByText("简体中文", { exact: true })).toBeVisible();
+  await simplifiedSelector.click();
+  await page.getByRole("option", { name: "繁體中文" }).click();
   await expect(language).toHaveAttribute("lang", "zh-TW");
 
   await page.goto("/sign-up");
   const traditionalSelector = page.getByRole("combobox", { name: "語言" });
-  await expect(traditionalSelector).toHaveValue("zh-TW");
+  await expect(traditionalSelector.getByText("繁體中文", { exact: true })).toBeVisible();
   await expect(page).toHaveTitle("Gamebox | 用 AI 製作 3D 遊戲");
-  await traditionalSelector.selectOption("en-US");
+  await traditionalSelector.click();
+  await page.getByRole("option", { name: "English", exact: true }).click();
   await expect(language).toHaveAttribute("lang", "en-US");
 });
 
@@ -54,3 +61,17 @@ for (const route of ["preview", "chat"]) {
     expect(await response.json()).toEqual({ error: "Game not found" });
   });
 }
+
+test("sidebar writes validate their input and require an active organization", async ({ request }) => {
+  const malformed = await request.patch("/api/sidebar", {
+    headers: { "content-type": "application/json" },
+    data: "{",
+  });
+  expect(malformed.status()).toBe(400);
+
+  const response = await request.patch("/api/sidebar", {
+    data: { kind: "pin", id: gameId, value: true },
+  });
+  expect(response.status()).toBe(401);
+  expect(response.headers()["cache-control"]).toBe("private, no-store");
+});

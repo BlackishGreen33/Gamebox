@@ -5,9 +5,9 @@ import { useTheme } from "next-themes";
 
 import { MobileSidebarTrigger } from "@/components/app-sidebar";
 import { LanguageSelector } from "@/components/language-selector";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useDefaultChatMode } from "@/hooks/use-chat-mode";
-import { gameModes } from "@/libs/games/chat-options";
+import { type GameMode, gameModes } from "@/libs/games/chat-options";
 import { useI18n } from "@/libs/i18n/context";
 
 export function SettingsView({ modelId, blenderConfigured }: { modelId?: string; blenderConfigured: boolean }) {
@@ -31,24 +31,32 @@ export function SettingsView({ modelId, blenderConfigured }: { modelId?: string;
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
               <dt className="text-sm">{messages.language}</dt>
               <dd>
-                <LanguageSelector className="[&_select]:min-h-9 pointer-coarse:[&_select]:min-h-11" />
+                <LanguageSelector className="min-h-9 pointer-coarse:min-h-11" />
               </dd>
             </div>
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
               <dt className="text-sm">{settings.theme}</dt>
               <dd>
-                <NativeSelect
-                  aria-label={settings.theme}
+                <Select<string>
                   value={theme ?? "system"}
-                  className="[&_select]:min-h-9 pointer-coarse:[&_select]:min-h-11"
-                  onChange={({ currentTarget }) => setTheme(currentTarget.value)}
+                  items={settings.themes}
+                  onValueChange={(next) => {
+                    if (next !== null) setTheme(next);
+                  }}
                 >
-                  {Object.entries(settings.themes).map(([value, label]) => (
-                    <NativeSelectOption key={value} value={value}>
-                      {label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                  <SelectTrigger aria-label={settings.theme} className="min-h-9 pointer-coarse:min-h-11">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end" alignItemWithTrigger={false}>
+                    <SelectGroup>
+                      {Object.entries(settings.themes).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               </dd>
             </div>
           </dl>
@@ -61,21 +69,26 @@ export function SettingsView({ modelId, blenderConfigured }: { modelId?: string;
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
               <dt className="text-sm">{settings.defaultMode}</dt>
               <dd>
-                <NativeSelect
-                  aria-label={settings.defaultMode}
+                <Select<GameMode>
                   value={mode}
-                  className="[&_select]:min-h-9 pointer-coarse:[&_select]:min-h-11"
-                  onChange={({ currentTarget }) => {
-                    const selected = gameModes.find((item) => item === currentTarget.value);
-                    if (selected) setMode(selected);
+                  items={messages.composer.modes}
+                  onValueChange={(next) => {
+                    if (next !== null) setMode(next);
                   }}
                 >
-                  {gameModes.map((item) => (
-                    <NativeSelectOption key={item} value={item}>
-                      {messages.composer.modes[item]}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                  <SelectTrigger aria-label={settings.defaultMode} className="min-h-9 pointer-coarse:min-h-11">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end" alignItemWithTrigger={false}>
+                    <SelectGroup>
+                      {gameModes.map((item) => (
+                        <SelectItem key={item} value={item}>
+                          {messages.composer.modes[item]}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               </dd>
             </div>
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">

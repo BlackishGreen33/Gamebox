@@ -46,20 +46,23 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { deleteGame, renameGame } from "@/libs/games/actions";
 import { conversationHref } from "@/libs/games/conversation-reference";
-import { organizeGame } from "@/libs/games/organization-actions";
 import type { SidebarGame, SidebarProject } from "@/libs/games/queries";
+import type { GameChange } from "@/libs/games/sidebar-change";
 import { useI18n } from "@/libs/i18n/context";
 
 export function GameMenu({
   game,
   projects,
   trigger,
+  onOrganize,
 }: {
   game: SidebarGame;
   projects: SidebarProject[];
   trigger?: React.ReactElement;
+  onOrganize: (id: string, change: GameChange) => Promise<void>;
 }) {
   const { messages } = useI18n();
   const { chat, conversations, gameMenu } = messages;
@@ -67,32 +70,25 @@ export function GameMenu({
   const cancelDelete = useRef<HTMLButtonElement>(null);
   const [dialog, setDialog] = useState<"rename" | "delete" | "fork" | "share" | null>(null);
   const [deleteFailed, setDeleteFailed] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const [pending, startDelete] = useTransition();
 
   const { id, title, archived, pinned, unread, projectId } = game;
+  const optionsLabel = gameMenu.options.replace("{title}", () => title);
   const href = conversationHref({ gameId: id });
   const close = () => setDialog(null);
 
-  function organize(change: Parameters<typeof organizeGame>[1]) {
-    startTransition(async () => {
-      try {
-        await organizeGame(id, change);
-      } catch {
-        toast.add({ title: conversations.changeFailed, type: "error" });
-      }
-    });
+  function organize(change: GameChange) {
+    void onOrganize(id, change).catch(() => toast.add({ title: conversations.changeFailed, type: "error" }));
   }
 
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label={gameMenu.options.replace("{title}", () => title)}
-          render={trigger ?? <Button variant="ghost" size="icon-sm" />}
-          disabled={pending}
-        >
-          <EllipsisIcon />
-        </DropdownMenuTrigger>
+        <ActionTooltip label={optionsLabel}>
+          <DropdownMenuTrigger aria-label={optionsLabel} render={trigger ?? <Button variant="ghost" size="icon-sm" />}>
+            <EllipsisIcon />
+          </DropdownMenuTrigger>
+        </ActionTooltip>
         <DropdownMenuContent align="end" className="w-56">
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => setDialog("rename")}>
@@ -213,7 +209,7 @@ export function GameMenu({
               focusableWhenDisabled
               onClick={() => {
                 setDeleteFailed(false);
-                startTransition(async () => {
+                startDelete(async () => {
                   try {
                     await deleteGame(id, pathname === href);
                     close();

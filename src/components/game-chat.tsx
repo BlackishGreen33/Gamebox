@@ -1,6 +1,7 @@
 "use client";
 
 import type { UIMessage } from "ai";
+import { atom, useAtom } from "jotai";
 import { Gamepad2Icon, GitForkIcon, MessageSquareIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -12,6 +13,7 @@ import { ChatThread } from "@/components/chat-thread";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Spinner } from "@/components/ui/spinner";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { gamePreviewRevision } from "@/libs/games/chat-delivery";
 import { useI18n } from "@/libs/i18n/context";
@@ -21,6 +23,11 @@ const ChatPreview = dynamic(() => import("@/components/chat-preview").then((modu
   ssr: false,
   loading: PreviewLoading,
 });
+
+const previewOpenPreference = atom(true);
+const chatPanelWidth = atom(40);
+const chatPanelId = "game-chat-panel";
+const previewPanelId = "game-preview-panel";
 
 function PreviewLoading() {
   const { messages } = useI18n();
@@ -56,7 +63,8 @@ export function GameChat({
   } = useI18n();
   const mobile = useIsMobile(true);
   const [view, setView] = useState<"chat" | "preview">("chat");
-  const [previewOpen, setPreviewOpen] = useState(true);
+  const [previewOpen, setPreviewOpen] = useAtom(previewOpenPreference);
+  const [chatWidth, setChatWidth] = useAtom(chatPanelWidth);
   const [previewActivated, setPreviewActivated] = useState(false);
   const [previewState, setPreviewState] = useState(() => ({
     available: hasPreview,
@@ -100,28 +108,30 @@ export function GameChat({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {forkedFromId && (
-            <Link
-              href={`/games/${forkedFromId}`}
-              className={buttonVariants({ variant: "ghost", size: "icon-sm", className: "text-muted-foreground" })}
-              aria-label={conversations.forkSource}
-              title={conversations.forkSource}
-            >
-              <GitForkIcon aria-hidden />
-            </Link>
+            <ActionTooltip label={conversations.forkSource}>
+              <Link
+                href={`/games/${forkedFromId}`}
+                className={buttonVariants({ variant: "ghost", size: "icon-sm", className: "text-muted-foreground" })}
+                aria-label={conversations.forkSource}
+              >
+                <GitForkIcon aria-hidden />
+              </Link>
+            </ActionTooltip>
           )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="hidden text-muted-foreground md:inline-flex"
-            aria-label={previewOpen ? preview.hide : preview.open}
-            title={previewOpen ? preview.hide : preview.open}
-            aria-expanded={previewOpen}
-            aria-controls="game-preview-panel"
-            onClick={() => setPreviewOpen(!previewOpen)}
-          >
-            {previewOpen ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
-          </Button>
+          <ActionTooltip label={previewOpen ? preview.hide : preview.open}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="hidden text-muted-foreground md:inline-flex"
+              aria-label={previewOpen ? preview.hide : preview.open}
+              aria-expanded={previewOpen}
+              aria-controls={previewPanelId}
+              onClick={() => setPreviewOpen((open) => !open)}
+            >
+              {previewOpen ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
+            </Button>
+          </ActionTooltip>
           <HeaderGameMenu gameId={gameId} />
         </div>
       </header>
@@ -150,6 +160,10 @@ export function GameChat({
       <div className="min-h-0 flex-1">
         <ResizablePanelGroup
           disabled={mobile || !previewOpen}
+          defaultLayout={{ [chatPanelId]: chatWidth, [previewPanelId]: 100 - chatWidth }}
+          onLayoutChanged={(layout, { isUserInteraction }) => {
+            if (isUserInteraction) setChatWidth(layout[chatPanelId]);
+          }}
           className={cn(
             "max-md:[&>[data-panel]]:grow!",
             view === "chat"
@@ -158,7 +172,7 @@ export function GameChat({
             !previewOpen && "md:[&>[data-panel]:first-child]:grow! md:[&>[data-panel]:last-child]:hidden!",
           )}
         >
-          <ResizablePanel defaultSize="40" minSize="25" className="min-w-0">
+          <ResizablePanel id={chatPanelId} defaultSize={`${chatWidth}%`} minSize="25" className="min-w-0">
             <ChatThread
               {...{ gameId, title, credits, initialMessages }}
               onRestore={handleRestore}
@@ -170,7 +184,7 @@ export function GameChat({
             aria-label={preview.resize}
             className={cn("max-md:hidden", !previewOpen && "hidden")}
           />
-          <ResizablePanel id="game-preview-panel" defaultSize="60" minSize="30" className="min-w-0">
+          <ResizablePanel id={previewPanelId} defaultSize={`${100 - chatWidth}%`} minSize="30" className="min-w-0">
             {previewActivated && previewState.available ? (
               <ChatPreview gameId={gameId} revision={previewState.revision} visible={previewVisible} />
             ) : (
