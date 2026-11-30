@@ -188,13 +188,7 @@ export function ChatPreview({
         />
       )}
       {status && (
-        <div
-          className={
-            ready
-              ? "pointer-events-none absolute inset-x-3 top-3 flex justify-center"
-              : "grid h-full place-items-center p-4"
-          }
-        >
+        <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-center">
           <Alert role={loading || overBudget ? "status" : "alert"} className="pointer-events-auto w-fit max-w-sm">
             {loading ? <Spinner aria-hidden role={undefined} /> : <CircleAlertIcon aria-hidden />}
             <AlertTitle>{status}</AlertTitle>
