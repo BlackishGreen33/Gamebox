@@ -6,7 +6,9 @@ import { CircleAlertIcon, Gamepad2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { useGamePreview } from "@/hooks/use-game-preview";
 import { MAX_GAME_TRIANGLES } from "@/libs/games/chat-options";
@@ -105,6 +107,7 @@ export function ChatPreview({
       if (!frameError) return;
 
       clearInterval(timer);
+      frame.removeEventListener("load", ping);
       window.removeEventListener("message", onMessage);
       setHealth({ key, status: "crashed" });
 
@@ -129,10 +132,12 @@ export function ChatPreview({
     };
 
     window.addEventListener("message", onMessage);
+    frame.addEventListener("load", ping);
     const timer = setInterval(ping, HEALTH_POLL_MS);
     ping();
 
     return () => {
+      frame.removeEventListener("load", ping);
       window.removeEventListener("message", onMessage);
       clearInterval(timer);
       clearTimeout(timeout);
@@ -164,14 +169,13 @@ export function ChatPreview({
 
   return (
     <div className="relative h-full min-h-0 bg-muted/25">
-      <p role="status" className="sr-only">
-        {loading ? undefined : status}
-      </p>
       {!ready && !status && (
-        <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm">
-          <Gamepad2Icon className="size-5 text-muted-foreground" aria-hidden />
-          <p className="text-muted-foreground">{preview.notReady}</p>
-        </div>
+        <Empty className="h-full gap-2">
+          <EmptyMedia variant="icon">
+            <Gamepad2Icon aria-hidden />
+          </EmptyMedia>
+          <EmptyDescription>{preview.notReady}</EmptyDescription>
+        </Empty>
       )}
       {ready && (
         <iframe
@@ -191,45 +195,39 @@ export function ChatPreview({
               : "grid h-full place-items-center p-4"
           }
         >
-          <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-xl border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-sm">
-            <div className="flex max-w-sm items-start gap-2">
-              {loading ? (
-                <Spinner aria-hidden />
-              ) : (
-                <CircleAlertIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              )}
-              <div>
-                <p>{status}</p>
-                {waitingForFrame && <p className="text-xs text-muted-foreground">{preview.confirmAccess}</p>}
-              </div>
-            </div>
-            {waitingForFrame && ready && (
-              <Button
-                variant="outline"
-                size="sm"
-                nativeButton={false}
-                render={<a href={ready.url} target="_blank" rel="noreferrer" />}
-              >
-                {preview.openInTab}
-              </Button>
-            )}
+          <Alert role={loading || overBudget ? "status" : "alert"} className="pointer-events-auto w-fit max-w-sm">
+            {loading ? <Spinner aria-hidden role={undefined} /> : <CircleAlertIcon aria-hidden />}
+            <AlertTitle>{status}</AlertTitle>
+            {waitingForFrame && <AlertDescription>{preview.confirmAccess}</AlertDescription>}
             {canRetry && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  // Keep the existing confirmation when reloading a live link.
-                  if (waitingForFrame && data && Date.now() < data.refreshAt) {
-                    setReload((current) => current + 1);
-                  } else {
-                    void refetch();
-                  }
-                }}
-              >
-                {messages.retry}
-              </Button>
+              <div className="col-start-2 mt-2 flex flex-wrap gap-2">
+                {waitingForFrame && ready && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    nativeButton={false}
+                    render={<a href={ready.url} target="_blank" rel="noreferrer" />}
+                  >
+                    {preview.openInTab}
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    // Keep the existing confirmation when reloading a live link.
+                    if (waitingForFrame && data && Date.now() < data.refreshAt) {
+                      setReload((current) => current + 1);
+                    } else {
+                      void refetch();
+                    }
+                  }}
+                >
+                  {messages.retry}
+                </Button>
+              </div>
             )}
-          </div>
+          </Alert>
         </div>
       )}
     </div>

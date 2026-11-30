@@ -11,6 +11,7 @@ import { useCallback, useState } from "react";
 import { HeaderGameMenu, MobileSidebarTrigger } from "@/components/app-sidebar";
 import { ChatThread } from "@/components/chat-thread";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
@@ -188,10 +189,12 @@ export function GameChat({
             {previewActivated && previewState.available ? (
               <ChatPreview gameId={gameId} revision={previewState.revision} visible={previewVisible} />
             ) : (
-              <div className="flex h-full flex-col items-center justify-center gap-3 bg-muted/25 p-6 text-center text-sm">
-                <Gamepad2Icon className="size-5 text-muted-foreground" aria-hidden />
-                <p className="text-muted-foreground">{preview.notReady}</p>
-              </div>
+              <Empty className="h-full gap-2 rounded-none bg-muted/25">
+                <EmptyMedia variant="icon">
+                  <Gamepad2Icon aria-hidden />
+                </EmptyMedia>
+                <EmptyDescription>{preview.notReady}</EmptyDescription>
+              </Empty>
             )}
           </ResizablePanel>
         </ResizablePanelGroup>
