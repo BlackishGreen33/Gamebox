@@ -27,7 +27,7 @@ import {
   useTransition,
 } from "react";
 
-import { ConversationSearch } from "@/components/conversation-search";
+import { ConversationSearch, conversationSearchId, DrawerConversationSearch } from "@/components/conversation-search";
 import { GameMenu } from "@/components/game-menu";
 import { NameDialog } from "@/components/name-dialog";
 import { ProjectMenu } from "@/components/project-menu";
@@ -252,11 +252,11 @@ function WorkspaceSidebar({
   const pathname = usePathname();
   const router = useRouter();
   const [navigating, startNavigation] = useTransition();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, openMobile, setOpenMobile } = useSidebar();
   const setComposerFocus = useSetAtom(composerFocus);
   const { locale, messages } = useI18n();
   const { conversations, sidebar } = messages;
-  const [searchOpen, setSearchOpen] = useState(false);
+  const searchDialog = useRef<HTMLDialogElement>(null);
   const [projectDialogOpen, setProjectDialogOpen] = useState(false);
   function navigate(href: string) {
     if (`${window.location.pathname}${window.location.search}${window.location.hash}` === href) return;
@@ -289,17 +289,29 @@ function WorkspaceSidebar({
     readOnOpen(pathname);
   }, [pathname]);
 
-  useEffect(() => {
-    function handleSearch(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat || event.key.toLowerCase() !== "k") return;
-      if (!event.metaKey && !event.ctrlKey) return;
-      event.preventDefault();
-      setSearchOpen((open) => !open);
-    }
-
-    document.addEventListener("keydown", handleSearch);
-    return () => document.removeEventListener("keydown", handleSearch);
-  }, []);
+  const searchInDrawer = isMobile && openMobile;
+  const selectConversation = (id: string) => openPage(conversationHref({ gameId: id }));
+  const searchButton = (
+    <SidebarMenuButton
+      tooltip={sidebar.search}
+      type="button"
+      aria-keyshortcuts="Control+K Meta+K"
+      className="pointer-coarse:min-h-11"
+      {...(!isMobile && {
+        "aria-haspopup": "dialog" as const,
+        "aria-controls": conversationSearchId,
+        command: "show-modal",
+        commandfor: conversationSearchId,
+        onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+          event.preventDefault();
+          searchDialog.current?.showModal();
+        },
+      })}
+    >
+      <SearchIcon />
+      <span>{sidebar.search}</span>
+    </SidebarMenuButton>
+  );
 
   function renderRows(rows: SidebarGame[]) {
     return (
@@ -376,17 +388,16 @@ function WorkspaceSidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <SidebarMenuButton
-                  tooltip={sidebar.search}
-                  aria-keyshortcuts="Control+K Meta+K"
-                  aria-haspopup="dialog"
-                  aria-expanded={searchOpen}
-                  className="pointer-coarse:min-h-11"
-                  onClick={() => setSearchOpen(true)}
-                >
-                  <SearchIcon />
-                  <span>{sidebar.search}</span>
-                </SidebarMenuButton>
+                {isMobile ? (
+                  <DrawerConversationSearch
+                    active={searchInDrawer}
+                    games={games}
+                    onSelect={selectConversation}
+                    trigger={searchButton}
+                  />
+                ) : (
+                  searchButton
+                )}
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroup>
@@ -520,15 +531,7 @@ function WorkspaceSidebar({
           {sidebar.openingPage}
         </div>
       )}
-      <ConversationSearch
-        games={games}
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-        onSelect={(id) => {
-          setSearchOpen(false);
-          openPage(conversationHref({ gameId: id }));
-        }}
-      />
+      {!searchInDrawer && <ConversationSearch games={games} dialogRef={searchDialog} onSelect={selectConversation} />}
       {projectDialogOpen && (
         <NameDialog
           title={conversations.newProject}
