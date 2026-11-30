@@ -32,7 +32,7 @@ const orgId = "org_gamebox_test";
 const sandboxId = "sandbox_gamebox_test";
 const url = "https://gamebox.test/preview?token=fixture";
 
-function preview(id = gameId) {
+async function preview(id = gameId) {
   return GET(new Request(`http://localhost/api/games/${id}/preview`));
 }
 
