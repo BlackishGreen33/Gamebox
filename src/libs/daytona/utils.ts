@@ -242,39 +242,27 @@ export async function getGamePreviewUrl(sandboxId: string): Promise<string> {
 }
 
 async function ensureGameServer(sandbox: Sandbox): Promise<boolean> {
-  if (await serverResponds(sandbox)) return true;
+  const check = "curl -fsS -o /dev/null --max-time 2";
+  const endpoint = `http://localhost:${PREVIEW_PORT}/`;
+  const { exitCode, result } = await sandbox.process.executeCommand(`
+    if ${check} ${endpoint} 2>/dev/null; then
+      printf 'reused'
+      exit 0
+    fi
 
-  // Close the exec's output pipes so the server can run in the background.
-  await sandbox.process.executeCommand(
-    `nohup python3 -m http.server ${PREVIEW_PORT} --directory ${GAME_DIR} > ${SERVER_LOG} 2>&1 &`,
-  );
+    nohup python3 -m http.server ${PREVIEW_PORT} --directory ${GAME_DIR} </dev/null > ${SERVER_LOG} 2>&1 &
+    sleep 0.1
+    if ! ${check} --retry ${START_RETRIES} --retry-connrefused --retry-delay 1 ${endpoint}; then
+      cat ${SERVER_LOG}
+      exit 1
+    fi
+  `);
+  if (exitCode === 0) return result.trim() === "reused";
 
-  // The iframe needs the port to be listening before it can load the URL.
-  if (!(await serverResponds(sandbox, START_RETRIES))) {
-    const log = await sandbox.process.executeCommand(`cat ${SERVER_LOG}`);
-    const output = log.result.trim() || "no output";
-
-    logger.error(logger.fmt`Game server failed to start in sandbox ${sandbox.id}`, {
-      "sandbox.id": sandbox.id,
-      "server.log": output,
-    });
-    throw new Error(`Game server failed to start in sandbox ${sandbox.id}: ${output}`);
-  }
-  return false;
-}
-
-/**
- * Whether something is already answering HTTP on the preview port.
- *
- * `retries` is curl's own retry loop, which keeps the waiting on the sandbox
- * side — one exec that returns when the server is up, rather than a poll that
- * pays a round-trip per attempt. `--retry-connrefused` is what makes it treat
- * a port nothing has bound yet as worth retrying.
- */
-async function serverResponds(sandbox: Sandbox, retries = 0): Promise<boolean> {
-  const { exitCode } = await sandbox.process.executeCommand(
-    `curl -fsS -o /dev/null --max-time 2 --retry ${retries} --retry-connrefused --retry-delay 1 http://localhost:${PREVIEW_PORT}/`,
-  );
-
-  return exitCode === 0;
+  const output = result.trim() || "no output";
+  logger.error(logger.fmt`Game server failed to start in sandbox ${sandbox.id}`, {
+    "sandbox.id": sandbox.id,
+    "server.log": output,
+  });
+  throw new Error(`Game server failed to start in sandbox ${sandbox.id}: ${output}`);
 }

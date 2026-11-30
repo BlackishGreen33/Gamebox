@@ -42,7 +42,7 @@ beforeEach(() => {
   select.mockReturnValue({ from: () => ({ where, execute }) });
   execute.mockResolvedValue([{ sandboxId }]);
   getSandbox.mockResolvedValue({ id: sandboxId, state: "started", process: { executeCommand }, getSignedPreviewUrl });
-  executeCommand.mockResolvedValue({ exitCode: 0 });
+  executeCommand.mockResolvedValue({ exitCode: 0, result: "reused" });
   getSignedPreviewUrl.mockResolvedValue({ url });
 });
 
@@ -87,7 +87,7 @@ describe("GET /api/games/:id/preview", () => {
   });
 
   it("signs while checking the running server and returns the URL only when ready", async () => {
-    const health = Promise.withResolvers<{ exitCode: number }>();
+    const health = Promise.withResolvers<{ exitCode: number; result: string }>();
     executeCommand.mockReturnValueOnce(health.promise);
     const returned = vi.fn();
     const pending = preview().then((response) => {
@@ -99,7 +99,7 @@ describe("GET /api/games/:id/preview", () => {
       await vi.waitFor(() => expect(getSignedPreviewUrl).toHaveBeenCalledWith(3000, 3600));
       expect(returned).not.toHaveBeenCalled();
     } finally {
-      health.resolve({ exitCode: 0 });
+      health.resolve({ exitCode: 0, result: "reused" });
     }
 
     const response = await pending;
@@ -110,20 +110,21 @@ describe("GET /api/games/:id/preview", () => {
     expect(getSandbox).toHaveBeenCalledWith(sandboxId);
   });
 
-  it("retries signing after starting a server when the early signature fails", async () => {
-    executeCommand.mockResolvedValueOnce({ exitCode: 7 });
+  it("starts and checks the server in one call before retrying a failed signature", async () => {
+    executeCommand.mockResolvedValueOnce({ exitCode: 0, result: "" });
     getSignedPreviewUrl.mockRejectedValueOnce(new Error("Port unavailable"));
 
     const response = await preview();
 
     expect(response.status).toBe(200);
-    expect(executeCommand.mock.calls[1][0]).toContain("python3 -m http.server");
+    expect(executeCommand).toHaveBeenCalledTimes(1);
+    expect(executeCommand.mock.calls[0][0]).toContain("python3 -m http.server");
     expect(getSignedPreviewUrl).toHaveBeenCalledTimes(2);
-    expect(getSignedPreviewUrl.mock.invocationCallOrder[1]).toBeGreaterThan(executeCommand.mock.invocationCallOrder[2]);
+    expect(getSignedPreviewUrl.mock.invocationCallOrder[1]).toBeGreaterThan(executeCommand.mock.invocationCallOrder[0]);
   });
 
   it("returns a generic 500 if Daytona fails to start the preview", async () => {
-    executeCommand.mockRejectedValue(new Error("Internal sandbox error"));
+    executeCommand.mockResolvedValueOnce({ exitCode: 1, result: "Internal sandbox error" });
 
     const response = await preview();
 
