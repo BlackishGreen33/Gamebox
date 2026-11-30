@@ -2,13 +2,13 @@
 
 import { useSetAtom } from "jotai";
 import { FolderIcon } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { unstable_rethrow, useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 
 import { MobileSidebarTrigger, useNewChatFocus, useSidebarProjects } from "@/components/app-sidebar";
 import { ChatComposer } from "@/components/chat-composer";
+import { GameboxLogo } from "@/components/gamebox-logo";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useChatDraft } from "@/hooks/use-chat-draft";
@@ -69,7 +69,7 @@ function NewGameForm({ project }: { project?: SidebarProject }) {
       <MobileSidebarTrigger className="absolute top-2 left-3" />
       <div className="flex w-full max-w-2xl flex-col gap-6">
         <div className="flex flex-col items-center gap-3 text-center">
-          <Image src="/logo.svg" alt="" width={48} height={48} className="mb-1 size-12" />
+          <GameboxLogo className="mb-1 size-12" />
           <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">{messages.home.title}</h1>
           {project && (
             <p className="flex max-w-full items-center gap-1.5 text-sm text-muted-foreground">

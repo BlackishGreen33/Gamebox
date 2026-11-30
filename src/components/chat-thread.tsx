@@ -14,7 +14,6 @@ import {
   LinkIcon,
   SquarePenIcon,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -23,6 +22,7 @@ import { ChatComposer } from "@/components/chat-composer";
 import { ChatMarkdown, CopyChatText, MessageAction } from "@/components/chat-markdown";
 import { chatMessageBlocks, ToolActivity, ToolCallMarker } from "@/components/chat-tool-activity";
 import { copyConversationLink, ForkDialog } from "@/components/conversation-dialogs";
+import { GameboxLogo } from "@/components/gamebox-logo";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -211,7 +211,7 @@ export function ChatThread({
                     <Message align={message.role === "user" ? "end" : "start"}>
                       {message.role === "assistant" && (
                         <MessageAvatar className="size-7 self-start rounded-md bg-transparent">
-                          <Image src="/logo.svg" alt="Gamebox" width={28} height={28} className="size-7" />
+                          <GameboxLogo label="Gamebox" className="size-7" />
                         </MessageAvatar>
                       )}
                       <MessageContent>

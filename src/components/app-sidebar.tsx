@@ -13,7 +13,6 @@ import {
   SettingsIcon,
   SquarePenIcon,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -29,6 +28,7 @@ import {
 
 import { ConversationSearch, conversationSearchId, DrawerConversationSearch } from "@/components/conversation-search";
 import { GameMenu } from "@/components/game-menu";
+import { GameboxLogo } from "@/components/gamebox-logo";
 import { NameDialog } from "@/components/name-dialog";
 import { ProjectMenu } from "@/components/project-menu";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -365,7 +365,7 @@ function WorkspaceSidebar({
             onNavigate={followLink("/")}
             className="flex items-center gap-2 group-data-[collapsible=icon]:hidden"
           >
-            <Image src="/logo.svg" alt="" width={22} height={22} className="size-5.5" />
+            <GameboxLogo className="size-5.5" />
             <span className="font-logo text-base">Gamebox</span>
           </WorkspaceLink>
           <ActionTooltip label={isMobile ? messages.close : sidebar.toggle} side="right">
