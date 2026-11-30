@@ -133,20 +133,13 @@ function NewChatLink({
   const { setOpenMobile } = useSidebar();
   const setComposerFocus = useSetAtom(composerFocus);
   const pathname = usePathname();
-  const router = useRouter();
   const href = projectId ? `/?project=${projectId}` : "/";
-  const prefetch = () => {
-    if (pathname !== "/" && projectId) router.prefetch(href);
-  };
 
   return (
-    <Link
+    <WorkspaceLink
       {...props}
       href={href}
-      prefetch={pathname === "/" ? false : projectId ? "auto" : true}
-      onMouseEnter={prefetch}
-      onFocus={prefetch}
-      onTouchStart={prefetch}
+      prefetchOnIntent={pathname !== "/"}
       onNavigate={(event) => {
         event.preventDefault();
         const location = window.location;
@@ -285,11 +278,6 @@ function WorkspaceSidebar({
   const archivedGames = games.filter(({ archived }) => archived);
   const unfiledGames = activeGames.filter(({ projectId, pinned }) => !projectId && !pinned);
   const sortedProjects = projects.toSorted((a, b) => Number(b.pinned) - Number(a.pinned));
-  const recentTargets = activeGames
-    .slice(0, 3)
-    .filter(({ id }) => pathname !== `/games/${id}`)
-    .slice(0, 2);
-
   const lastOpenedPath = useRef<string>(null);
   const readOnOpen = useEffectEvent((path: string) => {
     const unread = games.find((game) => game.unread && path === conversationHref({ gameId: game.id }));
@@ -324,11 +312,10 @@ function WorkspaceSidebar({
                 isActive={pathname === href}
                 className="pointer-coarse:min-h-11 pointer-coarse:pr-12!"
                 render={
-                  <ConversationLink
+                  <WorkspaceLink
                     href={href}
                     onNavigate={followLink(href)}
                     aria-current={pathname === href ? "page" : undefined}
-                    eager={recentTargets.some(({ id }) => id === game.id)}
                   />
                 }
               >
@@ -358,14 +345,15 @@ function WorkspaceSidebar({
     <>
       <Sidebar collapsible="icon" mobileTitle={sidebar.title} mobileDescription={sidebar.description} {...props}>
         <SidebarHeader className="h-14 flex-row items-center justify-between px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2">
-          <Link
+          <WorkspaceLink
             href="/"
+            prefetchOnIntent={pathname !== "/"}
             onNavigate={followLink("/")}
             className="flex items-center gap-2 group-data-[collapsible=icon]:hidden"
           >
             <Image src="/logo.svg" alt="" width={22} height={22} className="size-5.5" />
             <span className="font-logo text-base">Gamebox</span>
-          </Link>
+          </WorkspaceLink>
           <ActionTooltip label={isMobile ? messages.close : sidebar.toggle} side="right">
             <SidebarTrigger
               aria-label={isMobile ? messages.close : sidebar.toggle}
@@ -507,9 +495,8 @@ function WorkspaceSidebar({
                 tooltip={messages.settings.title}
                 isActive={pathname === "/settings"}
                 render={
-                  <Link
+                  <WorkspaceLink
                     href="/settings"
-                    prefetch={pathname !== "/settings"}
                     onNavigate={followLink("/settings")}
                     aria-current={pathname === "/settings" ? "page" : undefined}
                   />
@@ -555,17 +542,15 @@ function WorkspaceSidebar({
   );
 }
 
-function ConversationLink({ eager, ...props }: React.ComponentProps<typeof Link> & { eager: boolean }) {
+function WorkspaceLink({
+  prefetchOnIntent = true,
+  ...props
+}: Omit<React.ComponentProps<typeof Link>, "prefetch"> & { prefetchOnIntent?: boolean }) {
   const [hasIntent, setHasIntent] = useState(false);
-  const warm = () => setHasIntent(true);
+  const canPrefetch = prefetchOnIntent && props["aria-current"] !== "page";
+  const warm = () => {
+    if (canPrefetch) setHasIntent(true);
+  };
 
-  return (
-    <Link
-      {...props}
-      prefetch={props["aria-current"] === "page" ? false : eager || hasIntent ? true : "auto"}
-      onMouseEnter={warm}
-      onFocus={warm}
-      onTouchStart={warm}
-    />
-  );
+  return <Link {...props} prefetch={canPrefetch && hasIntent} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} />;
 }
