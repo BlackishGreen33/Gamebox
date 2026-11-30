@@ -1,3 +1,4 @@
+import { NotFoundError } from "@trigger.dev/sdk";
 import { type UIMessage, validateUIMessages } from "ai";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -10,12 +11,17 @@ import {
 import { restoreGameChat } from "@/libs/games/chat-recovery";
 import { REFERENCE_CONTEXT_PREFIX } from "@/libs/games/conversation-reference";
 
-const { getGame, retrieveRun } = vi.hoisted(() => ({ getGame: vi.fn(), retrieveRun: vi.fn() }));
+const { getGame, retrieveRun, retrieveSession } = vi.hoisted(() => ({
+  getGame: vi.fn(),
+  retrieveRun: vi.fn(),
+  retrieveSession: vi.fn(),
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/libs/games/queries", () => ({ getGame }));
 vi.mock("@trigger.dev/sdk", () => ({
-  sessions: { retrieve: () => Promise.resolve({ currentRunId: "run" }) },
+  NotFoundError: class extends Error {},
+  sessions: { retrieve: retrieveSession },
   runs: { retrieve: retrieveRun },
 }));
 
@@ -86,6 +92,8 @@ function channels(input: ReturnType<typeof submission>[], output: ReturnType<typ
 }
 
 beforeEach(() => {
+  retrieveSession.mockReset();
+  retrieveSession.mockResolvedValue({ currentRunId: "run" });
   retrieveRun.mockReset();
   retrieveRun.mockResolvedValue({ status: "EXECUTING", isCompleted: false });
 });
@@ -135,6 +143,54 @@ it("only starts an already stored opening prompt when Trigger has not received i
     received: true,
     session: { activeInputSeq: 0, isStreaming: true },
   });
+});
+
+it("reads both channels together on the first turn", async () => {
+  saveGame([prompt]);
+  const output = Promise.withResolvers<Response>();
+  const fetchRecords = channels([submission(0, prompt)]);
+  fetchRecords.mockImplementationOnce(() => output.promise);
+
+  const snapshot = restore("message-prompt");
+  try {
+    await vi.waitFor(() => expect(fetchRecords).toHaveBeenCalledTimes(2));
+  } finally {
+    output.resolve(Response.json({ records: [] }));
+  }
+  await expect(snapshot).resolves.toMatchObject({ phase: "queued", received: true });
+});
+
+it("uses the saved input checkpoint while the session lookup is pending", async () => {
+  saveGame([prompt, question], "4");
+  const session = Promise.withResolvers<{ currentRunId: string }>();
+  retrieveSession.mockReturnValueOnce(session.promise);
+  const fetchRecords = channels([submission(0, prompt)], [boundary(4, 0, 0)]);
+
+  const snapshot = restore();
+  try {
+    await vi.waitFor(() => expect(fetchRecords).toHaveBeenCalledTimes(2));
+    expect(fetchRecords.mock.calls[1][0].searchParams.get("afterEventId")).toBe("0");
+  } finally {
+    session.resolve({ currentRunId: "run" });
+  }
+  await expect(snapshot).resolves.toMatchObject({ phase: "idle", session: { isStreaming: false } });
+});
+
+it.each(["missing", "closed"])("aborts a channel read when the session is %s", async (status) => {
+  saveGame([prompt, question], "4");
+  if (status === "closed") retrieveSession.mockResolvedValue({ closedAt: new Date() });
+  else retrieveSession.mockRejectedValue(new NotFoundError(404, undefined, "Not found", undefined));
+  const fetchRecords = channels([]);
+  fetchRecords.mockImplementationOnce(
+    (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+      }),
+  );
+
+  await expect(restore()).resolves.toMatchObject({ phase: status === "closed" ? "sessionClosed" : "idle" });
+  expect(fetchRecords).toHaveBeenCalledTimes(1);
+  expect(fetchRecords.mock.calls[0][1]?.signal?.aborted).toBe(true);
 });
 
 it.each([

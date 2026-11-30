@@ -59,6 +59,23 @@ async function readChannel(chatId: string, direction: "in" | "out", signal: Abor
   return channelRecords.parse(await response.json()).records;
 }
 
+async function readRecoveryRecords(chatId: string, savedCursor: number, signal: AbortSignal) {
+  const [output, initialInput] = await Promise.all([
+    readChannel(chatId, "out", signal, savedCursor > 0 ? String(savedCursor - 1) : undefined),
+    savedCursor < 0 ? readChannel(chatId, "in", signal) : undefined,
+  ]);
+  const completedTurns = output
+    .filter(({ headers }) => headers.some(([name, value]) => name === "trigger-control" && value === "turn-complete"))
+    .map(({ seqNum, headers }) => ({
+      seqNum,
+      resumeFrom: readCursor(headers, "session-in-event-id"),
+      observedThrough: readCursor(headers, "session-in-consumed-id"),
+    }));
+  const savedInputFloor = completedTurns.find(({ seqNum }) => seqNum === savedCursor)?.resumeFrom;
+  const input = initialInput ?? (await readChannel(chatId, "in", signal, savedInputFloor?.toString()));
+  return { completedTurns, savedInputFloor, input };
+}
+
 export async function restoreGameChat({
   chatId,
   pendingDelivery,
@@ -85,43 +102,37 @@ export async function restoreGameChat({
   const persistedDelivery = !openingPrompt && hasChatDelivery(messages, pendingDelivery);
   const settledPhase = outcome ?? (messages.at(-1)?.role === "user" ? "turnFailed" : "idle");
   const savedCursor = cursor.safeParse(game.chatLastEventId).data ?? -1;
-  const readOutput = () => readChannel(chatId, "out", signal, savedCursor > 0 ? String(savedCursor - 1) : undefined);
-  const [sessionResult, outputResult] = await Promise.allSettled([
-    sessions.retrieve(chatId, { retry: { maxAttempts: 1 } }),
-    // A saved cursor means we can ask for this page of output before the session lookup finishes.
-    savedCursor >= 0 ? readOutput() : undefined,
-  ]);
+  // Start both channel reads as early as their cursors allow. A missing or
+  // closed session still takes precedence over an error reading its records.
+  const earlyRead = new AbortController();
+  const records =
+    savedCursor >= 0
+      ? readRecoveryRecords(chatId, savedCursor, AbortSignal.any([signal, earlyRead.signal])).then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        )
+      : undefined;
+  const session = await sessions.retrieve(chatId, { retry: { maxAttempts: 1 } }).catch((error: unknown) => {
+    earlyRead.abort();
+    signal.throwIfAborted();
+    if (!(error instanceof NotFoundError)) throw error;
+  });
   signal.throwIfAborted();
-  if (sessionResult.status === "rejected") {
-    if (!(sessionResult.reason instanceof NotFoundError)) throw sessionResult.reason;
+  if (!session || session.closedAt) {
+    earlyRead.abort();
     return {
       messages: displayChatMessages(messages),
       hasPreview,
-      phase: openingPrompt ? "start" : settledPhase,
-      received: persistedDelivery,
-    } as const;
-  }
-  const session = sessionResult.value;
-  if (session.closedAt) {
-    return {
-      messages: displayChatMessages(messages),
-      hasPreview,
-      phase: "sessionClosed",
+      phase: session ? "sessionClosed" : openingPrompt ? "start" : settledPhase,
       received: persistedDelivery,
     } as const;
   }
 
-  if (outputResult.status === "rejected") throw outputResult.reason;
-  const output = outputResult.value ?? (await readOutput());
-  const completedTurns = output
-    .filter(({ headers }) => headers.some(([name, value]) => name === "trigger-control" && value === "turn-complete"))
-    .map(({ seqNum, headers }) => ({
-      seqNum,
-      resumeFrom: readCursor(headers, "session-in-event-id"),
-      observedThrough: readCursor(headers, "session-in-consumed-id"),
-    }));
-  const savedInputFloor = completedTurns.find(({ seqNum }) => seqNum === savedCursor)?.resumeFrom;
-  const input = await readChannel(chatId, "in", signal, savedInputFloor?.toString());
+  const recordsResult = await records;
+  if (recordsResult && "error" in recordsResult) throw recordsResult.error;
+  const { completedTurns, savedInputFloor, input } =
+    recordsResult?.value ?? (await readRecoveryRecords(chatId, savedCursor, signal));
+  signal.throwIfAborted();
   const submissions = input.flatMap(({ data, seqNum }) => {
     const message = readChatInput(data);
     const id = message && chatDeliveryId(message);
