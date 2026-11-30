@@ -5,6 +5,8 @@ import {
   type ComponentProps,
   type ReactElement,
   type RefObject,
+  Suspense,
+  use,
   useEffect,
   useEffectEvent,
   useRef,
@@ -14,13 +16,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { Game } from "@/libs/db/schema";
 import { useI18n } from "@/libs/i18n/context";
 
 export const conversationSearchId = "conversation-search";
 const titleId = "conversation-search-title";
 type SearchProps = {
-  games: Pick<Game, "id" | "title">[];
+  games: Promise<Pick<Game, "id" | "title">[]>;
   onSelect: (id: string) => void;
 };
 
@@ -173,23 +176,35 @@ function SearchCommand({
       <CommandInput aria-label={sidebar.search} placeholder={sidebar.searchPlaceholder} {...inputProps} />
       <CommandList label={sidebar.recents}>
         {open && (
-          <>
-            <CommandEmpty>{games.length ? sidebar.searchEmpty : sidebar.empty}</CommandEmpty>
-            {games.map(({ id, title }) => (
-              <CommandItem
-                key={id}
-                value={id}
-                keywords={[title]}
-                onSelect={() => onSelect(id)}
-                className="pointer-coarse:min-h-11"
-              >
-                <MessageSquareIcon aria-hidden />
-                <span className="truncate">{title}</span>
-              </CommandItem>
-            ))}
-          </>
+          <Suspense fallback={<Skeleton aria-busy="true" className="m-2 h-10 motion-reduce:animate-none" />}>
+            <SearchResults games={games} onSelect={onSelect} />
+          </Suspense>
         )}
       </CommandList>
     </Command>
+  );
+}
+
+function SearchResults({ games, onSelect }: SearchProps) {
+  const {
+    messages: { sidebar },
+  } = useI18n();
+  const results = use(games);
+  return (
+    <>
+      <CommandEmpty>{results.length ? sidebar.searchEmpty : sidebar.empty}</CommandEmpty>
+      {results.map(({ id, title }) => (
+        <CommandItem
+          key={id}
+          value={id}
+          keywords={[title]}
+          onSelect={() => onSelect(id)}
+          className="pointer-coarse:min-h-11"
+        >
+          <MessageSquareIcon aria-hidden />
+          <span className="truncate">{title}</span>
+        </CommandItem>
+      ))}
+    </>
   );
 }

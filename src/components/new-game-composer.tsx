@@ -4,12 +4,13 @@ import { useSetAtom } from "jotai";
 import { FolderIcon } from "lucide-react";
 import Link from "next/link";
 import { unstable_rethrow, useRouter, useSearchParams } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { Suspense, useRef, useState, useTransition } from "react";
 
-import { MobileSidebarTrigger, useNewChatFocus, useSidebarProjects } from "@/components/app-sidebar";
+import { MobileSidebarTrigger, useNewChatFocus, useSidebarProject } from "@/components/app-sidebar";
 import { ChatComposer } from "@/components/chat-composer";
 import { GameboxLogo } from "@/components/gamebox-logo";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useChatDraft } from "@/hooks/use-chat-draft";
 import { createGame } from "@/libs/games/actions";
@@ -21,7 +22,29 @@ import { useI18n } from "@/libs/i18n/context";
 
 export function NewGameComposer() {
   const projectId = useSearchParams().get("project");
-  const project = useSidebarProjects()?.find(({ id }) => id === projectId);
+  const { messages } = useI18n();
+  return (
+    <div className="relative flex min-h-svh items-center justify-center px-4 pt-16 pb-10 sm:px-8 md:pb-28">
+      <MobileSidebarTrigger className="absolute top-2 left-3" />
+      <div className="flex w-full max-w-2xl flex-col gap-6">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <GameboxLogo className="mb-1 size-12" />
+          <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">{messages.home.title}</h1>
+        </div>
+        {projectId ? (
+          <Suspense fallback={<Skeleton aria-busy="true" className="h-32 motion-reduce:animate-none" />}>
+            <ProjectGameForm projectId={projectId} />
+          </Suspense>
+        ) : (
+          <NewGameForm />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ProjectGameForm({ projectId }: { projectId: string }) {
+  const project = useSidebarProject(projectId);
   return <NewGameForm key={project?.id} project={project} />;
 }
 
@@ -65,74 +88,67 @@ function NewGameForm({ project }: { project?: SidebarProject }) {
   }
 
   return (
-    <div className="relative flex min-h-svh items-center justify-center px-4 pt-16 pb-10 sm:px-8 md:pb-28">
-      <MobileSidebarTrigger className="absolute top-2 left-3" />
-      <div className="flex w-full max-w-2xl flex-col gap-6">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <GameboxLogo className="mb-1 size-12" />
-          <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">{messages.home.title}</h1>
-          {project && (
-            <p className="flex max-w-full items-center gap-1.5 text-sm text-muted-foreground">
-              <FolderIcon className="size-4 shrink-0" aria-hidden />
-              <span className="truncate">{project.title}</span>
-            </p>
-          )}
-        </div>
-        <div>
-          <ChatComposer
-            draftId={draftId}
-            inputRef={inputRef}
-            onSubmit={handleSubmit}
-            pendingLabel={messages.home.creating}
-            disabled={opening}
-          />
-          {opening && (
-            <p role="status" className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-              <Spinner aria-hidden />
-              {messages.home.creating}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="mt-2 text-sm text-destructive">
-              {error === "createFailed" || error === "organizationRequired"
-                ? messages.home[error]
-                : error === "projectUnavailable" || error === "referenceUnavailable"
-                  ? messages.conversations[error]
-                  : messages.composer[error]}
-              {error === "organizationRequired" && (
-                <>
-                  {" "}
-                  <Link href="/settings" className="underline underline-offset-4">
-                    {messages.settings.title}
-                  </Link>
-                </>
-              )}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-wrap justify-center gap-2" aria-label={messages.home.examples} role="group">
-          {suggestions.map(({ id, icon: Icon }) => {
-            const { label, prompt: suggestionPrompt } = messages.suggestions[id];
-            return (
-              <Button
-                key={id}
-                variant="outline"
-                size="sm"
-                className="rounded-lg bg-transparent font-normal text-muted-foreground pointer-coarse:min-h-11"
-                disabled={pending || opening}
-                onClick={() => {
-                  setDraft((current) => ({ ...current, prompt: suggestionPrompt }));
-                  setError(undefined);
-                  inputRef.current?.focus();
-                }}
-              >
-                <Icon />
-                {label}
-              </Button>
-            );
-          })}
-        </div>
+    <>
+      {project && (
+        <p className="-mt-3 flex max-w-full items-center justify-center gap-1.5 text-sm text-muted-foreground">
+          <FolderIcon className="size-4 shrink-0" aria-hidden />
+          <span className="truncate">{project.title}</span>
+        </p>
+      )}
+      <div>
+        <ChatComposer
+          draftId={draftId}
+          inputRef={inputRef}
+          onSubmit={handleSubmit}
+          pendingLabel={messages.home.creating}
+          disabled={opening}
+        />
+        {opening && (
+          <p role="status" className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner aria-hidden />
+            {messages.home.creating}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            {error === "createFailed" || error === "organizationRequired"
+              ? messages.home[error]
+              : error === "projectUnavailable" || error === "referenceUnavailable"
+                ? messages.conversations[error]
+                : messages.composer[error]}
+            {error === "organizationRequired" && (
+              <>
+                {" "}
+                <Link href="/settings" className="underline underline-offset-4">
+                  {messages.settings.title}
+                </Link>
+              </>
+            )}
+          </p>
+        )}
       </div>
-    </div>
+      <div className="flex flex-wrap justify-center gap-2" aria-label={messages.home.examples} role="group">
+        {suggestions.map(({ id, icon: Icon }) => {
+          const { label, prompt: suggestionPrompt } = messages.suggestions[id];
+          return (
+            <Button
+              key={id}
+              variant="outline"
+              size="sm"
+              className="rounded-lg bg-transparent font-normal text-muted-foreground pointer-coarse:min-h-11"
+              disabled={pending || opening}
+              onClick={() => {
+                setDraft((current) => ({ ...current, prompt: suggestionPrompt }));
+                setError(undefined);
+                inputRef.current?.focus();
+              }}
+            >
+              <Icon />
+              {label}
+            </Button>
+          );
+        })}
+      </div>
+    </>
   );
 }
