@@ -1,7 +1,6 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import { isAxiosError } from "axios";
 import { CircleAlertIcon, Gamepad2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -10,7 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
-import { useGamePreview } from "@/hooks/use-game-preview";
+import { PreviewRequestError, useGamePreview } from "@/hooks/use-game-preview";
 import { MAX_GAME_TRIANGLES } from "@/libs/games/chat-options";
 import { useI18n } from "@/libs/i18n/context";
 
@@ -145,7 +144,7 @@ export function ChatPreview({
   }, [ready, gameId, frameKey, visible]);
 
   const frameHealth = health?.key === frameKey ? health?.status : undefined;
-  const httpStatus = isAxiosError(error?.cause) ? error.cause.response?.status : undefined;
+  const httpStatus = error instanceof PreviewRequestError ? error.status : undefined;
   const requestError = httpStatus === 404 ? preview.notFound : preview.unavailable;
   const loading = isFetching || Boolean(ready && !error && !frameHealth);
   const overBudget = budget?.key === frameKey && budget !== undefined && frameHealth === "ready";
