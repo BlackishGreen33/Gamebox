@@ -176,12 +176,14 @@ export function AppSidebar({
   projects: savedProjects,
   credits,
   canOrganize,
+  defaultOpen,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   games: SidebarGame[];
   projects: SidebarProject[];
   credits: bigint | null;
   canOrganize: boolean;
+  defaultOpen: boolean;
 }) {
   const [sidebar, setSidebar] = useState<{
     source: SidebarData;
@@ -224,7 +226,7 @@ export function AppSidebar({
   const changeGame: ChangeGame = (gameId, change) => saveSidebarChange({ gameId, change });
 
   return (
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={defaultOpen}>
       <WorkspaceSidebar {...{ games, projects, credits, canOrganize, changeGame, saveSidebarChange }} {...props} />
       <ConversationsContext.Provider value={{ games, projects, changeGame }}>
         <SidebarInset className="min-w-0">{children}</SidebarInset>
