@@ -14,6 +14,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { gamePreviewRevision } from "@/libs/games/chat-delivery";
@@ -29,6 +30,8 @@ const previewOpenPreference = atom(true);
 const chatPanelWidth = atom(40);
 const chatPanelId = "game-chat-panel";
 const previewPanelId = "game-preview-panel";
+const viewToggleClass =
+  "text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs motion-reduce:transition-none pointer-coarse:min-h-11";
 
 function PreviewLoading() {
   const { messages } = useI18n();
@@ -137,26 +140,23 @@ export function GameChat({
         </div>
       </header>
       <div className="border-b border-border/70 px-4 py-2 md:hidden">
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
-          <Button
-            variant="ghost"
-            aria-pressed={view === "chat"}
-            onClick={() => setView("chat")}
-            className="h-9 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs motion-reduce:transition-none pointer-coarse:min-h-11 pointer-coarse:[&:not([aria-pressed=true]):hover]:bg-transparent"
-          >
-            <MessageSquareIcon aria-hidden />
+        <ToggleGroup
+          className="grid w-full grid-cols-2 gap-1 bg-muted p-1"
+          size="lg"
+          value={[view]}
+          onValueChange={([next]) => {
+            if (next === "chat" || next === "preview") setView(next);
+          }}
+        >
+          <ToggleGroupItem type="button" value="chat" aria-controls={chatPanelId} className={viewToggleClass}>
+            <MessageSquareIcon aria-hidden data-icon="inline-start" />
             {preview.chatTab}
-          </Button>
-          <Button
-            variant="ghost"
-            aria-pressed={view === "preview"}
-            onClick={() => setView("preview")}
-            className="h-9 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs motion-reduce:transition-none pointer-coarse:min-h-11 pointer-coarse:[&:not([aria-pressed=true]):hover]:bg-transparent"
-          >
-            <Gamepad2Icon aria-hidden />
+          </ToggleGroupItem>
+          <ToggleGroupItem type="button" value="preview" aria-controls={previewPanelId} className={viewToggleClass}>
+            <Gamepad2Icon aria-hidden data-icon="inline-start" />
             {preview.tab}
-          </Button>
-        </div>
+          </ToggleGroupItem>
+        </ToggleGroup>
       </div>
       <div className="min-h-0 flex-1">
         <ResizablePanelGroup
