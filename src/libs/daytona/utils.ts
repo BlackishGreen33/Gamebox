@@ -194,14 +194,12 @@ export async function getGameSandbox(gameId: string): Promise<{ sandbox: Sandbox
   return { sandbox };
 }
 
-// The port the game's static server listens on inside the sandbox. Nothing
-// else in the sandbox uses it; it just has to be a value the server and the
-// preview link agree on — hence exported, for whoever mints that link.
+// The port shared by the game's static server and its preview link.
 export const PREVIEW_PORT = 3000;
 
 // Daytona signs preview urls for 60 seconds by default, which would expire
 // under a preview left open in a tab. An hour is their recommendation.
-export const PREVIEW_URL_TTL_SECONDS = 3600;
+const PREVIEW_URL_TTL_SECONDS = 3600;
 
 // Where the server's own output goes, so a failed start has something to
 // report beyond "it isn't answering".
@@ -211,17 +209,8 @@ const SERVER_LOG = "/tmp/game-server.log";
 // round-trips from here.
 const START_RETRIES = 10;
 
-/**
- * Starts (or reuses) the static server for a game's sandbox, and hands back the
- * running sandbox for the caller to mint a preview url from.
- *
- * Idempotent by design — this runs on every preview load. A health check comes
- * first, and only a port with nothing on it gets a new server: a second
- * `http.server` on the same port would exit on "address already in use" and
- * take the log with it, so spawning blindly would be both wasteful and
- * misleading.
- */
-export async function startGameServer(sandboxId: string): Promise<{ sandbox: Sandbox }> {
+/** Returns a signed preview URL once the game's static server is answering. */
+export async function getGamePreviewUrl(sandboxId: string): Promise<string> {
   const startedAt = performance.now();
   const sandbox = await getDaytona().get(sandboxId);
 
@@ -232,49 +221,46 @@ export async function startGameServer(sandboxId: string): Promise<{ sandbox: San
     await sandbox.start();
   }
 
-  const alreadyServing = await serverResponds(sandbox);
+  const [health, signed] = await Promise.allSettled([
+    ensureGameServer(sandbox),
+    sandbox.getSignedPreviewUrl(PREVIEW_PORT, PREVIEW_URL_TTL_SECONDS),
+  ]);
+  if (health.status === "rejected") throw health.reason;
 
-  if (!alreadyServing) {
-    // `nohup … &` hands the server off to init and closes the pipes the exec
-    // is waiting on, so this returns instead of blocking for the server's
-    // lifetime. The log is where to look when a preview comes back empty.
-    await sandbox.process.executeCommand(
-      `nohup python3 -m http.server ${PREVIEW_PORT} --directory ${GAME_DIR} > ${SERVER_LOG} 2>&1 &`,
-    );
-
-    // Binding the port takes a moment longer than spawning does, and a url
-    // handed back before then loads as a connection error in the iframe.
-    if (!(await serverResponds(sandbox, START_RETRIES))) {
-      const log = await sandbox.process.executeCommand(`cat ${SERVER_LOG}`);
-      const output = log.result.trim() || "no output";
-
-      // The server's own stderr, which the exception below also carries — but
-      // as a log it is searchable across sandboxes, which is how a systemic
-      // failure (a base image without python3, a port taken by something else)
-      // reads as one thing rather than as scattered 500s.
-      logger.error(logger.fmt`Game server failed to start in sandbox ${sandboxId}`, {
-        "sandbox.id": sandboxId,
-        "sandbox.was_stopped": wasStopped,
-        "server.log": output,
-        duration_ms: elapsed(startedAt),
-      });
-
-      throw new Error(`Game server failed to start in sandbox ${sandboxId}: ${output}`);
-    }
-  }
-
-  // One line per preview load, carrying the two facts that explain how long it
-  // took: whether the sandbox had to be woken, and whether a server was already
-  // on the port. A cold load pays both and takes seconds; a warm one is a
-  // health check and a signature.
   logger.info(logger.fmt`Game server ready in sandbox ${sandboxId}`, {
     "sandbox.id": sandboxId,
     "sandbox.was_stopped": wasStopped,
-    "server.reused": alreadyServing,
+    "server.reused": health.value,
     duration_ms: elapsed(startedAt),
   });
 
-  return { sandbox };
+  if (signed.status === "fulfilled") return signed.value.url;
+  if (health.value) throw signed.reason;
+
+  // Retry after the port is listening if the early request could not sign it.
+  return (await sandbox.getSignedPreviewUrl(PREVIEW_PORT, PREVIEW_URL_TTL_SECONDS)).url;
+}
+
+async function ensureGameServer(sandbox: Sandbox): Promise<boolean> {
+  if (await serverResponds(sandbox)) return true;
+
+  // Close the exec's output pipes so the server can run in the background.
+  await sandbox.process.executeCommand(
+    `nohup python3 -m http.server ${PREVIEW_PORT} --directory ${GAME_DIR} > ${SERVER_LOG} 2>&1 &`,
+  );
+
+  // The iframe needs the port to be listening before it can load the URL.
+  if (!(await serverResponds(sandbox, START_RETRIES))) {
+    const log = await sandbox.process.executeCommand(`cat ${SERVER_LOG}`);
+    const output = log.result.trim() || "no output";
+
+    logger.error(logger.fmt`Game server failed to start in sandbox ${sandbox.id}`, {
+      "sandbox.id": sandbox.id,
+      "server.log": output,
+    });
+    throw new Error(`Game server failed to start in sandbox ${sandbox.id}: ${output}`);
+  }
+  return false;
 }
 
 /**
