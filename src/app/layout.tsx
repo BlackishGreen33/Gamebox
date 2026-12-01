@@ -8,6 +8,7 @@ import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 import type { CSSProperties } from "react";
 
 import { AppProviders } from "@/components/app-providers";
+import { loadClerkLocalization } from "@/libs/i18n/clerk-localization";
 import { messages } from "@/libs/i18n/messages";
 import { getLocale } from "@/libs/i18n/server";
 import { cn } from "@/utils/cn";
@@ -41,6 +42,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const locale = await getLocale();
+  const clerkLocalization = await loadClerkLocalization(locale);
 
   return (
     <html
@@ -49,7 +51,9 @@ export default async function RootLayout({
       className={cn("antialiased", fontMono.variable, "font-sans", geist.variable, fontLogo.variable)}
     >
       <body style={logoStyle}>
-        <AppProviders initialLocale={locale}>{children}</AppProviders>
+        <AppProviders initialLocale={locale} initialClerkLocalization={clerkLocalization}>
+          {children}
+        </AppProviders>
       </body>
     </html>
   );
