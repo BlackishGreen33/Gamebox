@@ -33,6 +33,7 @@ import { useI18n } from "@/libs/i18n/context";
 export function ChatComposer({
   draftId,
   initialMode,
+  onFocus,
   onSubmit,
   onStop,
   streaming = false,
@@ -44,6 +45,7 @@ export function ChatComposer({
 }: {
   draftId: string;
   initialMode?: GameMode;
+  onFocus?: () => void;
   onSubmit: (
     value: string,
     mode: GameMode,
@@ -247,6 +249,7 @@ export function ChatComposer({
           ref={inputRef}
           name="prompt"
           value={draft.prompt}
+          onFocus={onFocus}
           onChange={(event) => {
             const value = event.target.value;
             setDraft((current) => ({ ...current, prompt: value }));

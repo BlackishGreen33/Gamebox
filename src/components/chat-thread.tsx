@@ -89,13 +89,8 @@ export function ChatThread({
   >();
 
   const outOfCredits = credits !== null && credits <= 0n;
-  const { messages, submitMessage, answerQuestion, phase, busy, canStop, reconnect, stopGeneration } = useGameChat({
-    gameId,
-    initialMessages,
-    outOfCredits,
-    onRestore,
-    onTurnComplete,
-  });
+  const { messages, preloadTransport, submitMessage, answerQuestion, phase, busy, canStop, reconnect, stopGeneration } =
+    useGameChat({ gameId, initialMessages, outOfCredits, onRestore, onTurnComplete });
 
   const lastMessage = messages.at(-1);
   const pendingQuestion = Boolean(
@@ -391,6 +386,7 @@ export function ChatThread({
             readGameChatOptions(initialMessages.findLast(({ role }) => role === "user")?.metadata)?.gameboxMode
           }
           inputRef={inputRef}
+          onFocus={preloadTransport}
           onSubmit={handleSubmit}
           onStop={() => void stopGeneration()}
           streaming={canStop}
