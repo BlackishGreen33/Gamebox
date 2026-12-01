@@ -45,7 +45,8 @@ export function useGamePreview(gameId: string, revision: string | undefined, ena
     staleTime: 60_000,
     gcTime: 2 * 60_000,
     networkMode: "always",
-    retry: false,
+    retry: (failures, error) => failures === 0 && error instanceof PreviewRequestError && error.status >= 500,
+    retryDelay: 150,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   });
