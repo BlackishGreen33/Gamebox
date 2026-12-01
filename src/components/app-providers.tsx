@@ -3,12 +3,10 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import { shadcn } from "@clerk/ui/themes";
 import { captureException } from "@sentry/nextjs";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { ThemeProvider } from "@/components/theme-provider";
-import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { loadClerkLocalization } from "@/libs/i18n/clerk-localization";
 import { I18nContext, useI18n } from "@/libs/i18n/context";
@@ -34,7 +32,6 @@ export function AppProviders({
   initialLocale: Locale;
   initialClerkLocalization: Awaited<ReturnType<typeof loadClerkLocalization>>;
 }) {
-  const [queryClient] = useState(() => new QueryClient());
   const [locale, updateLocale] = useState(initialLocale);
   const [loadedClerkLocalization, setLoadedClerkLocalization] = useState(initialClerkLocalization);
   const messages = translations[locale];
@@ -70,11 +67,7 @@ export function AppProviders({
       <PageTitle />
       <ClerkProvider appearance={clerkAppearance} localization={clerkLocalization}>
         <ThemeProvider>
-          <QueryClientProvider client={queryClient}>
-            <TooltipProvider delay={400}>
-              <Toaster>{children}</Toaster>
-            </TooltipProvider>
-          </QueryClientProvider>
+          <TooltipProvider delay={400}>{children}</TooltipProvider>
         </ThemeProvider>
       </ClerkProvider>
     </I18nContext.Provider>
