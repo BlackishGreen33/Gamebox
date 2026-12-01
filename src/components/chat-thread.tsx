@@ -14,10 +14,12 @@ import {
   LinkIcon,
   SquarePenIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import type { AskPlayerOption } from "@/components/ask-player-form";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatMarkdown, CopyChatText, MessageAction } from "@/components/chat-markdown";
 import { chatMessageBlocks, ToolActivity, ToolCallMarker } from "@/components/chat-tool-activity";
@@ -44,17 +46,7 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "@/components/ui/message-scroller";
-import {
-  Questionnaire,
-  QuestionnaireActions,
-  QuestionnaireChoice,
-  QuestionnaireChoiceDescription,
-  QuestionnaireChoices,
-  QuestionnaireError,
-  QuestionnaireItem,
-  QuestionnaireSubmit,
-  QuestionnaireTitle,
-} from "@/components/ui/questionnaire";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { useChatDraft } from "@/hooks/use-chat-draft";
@@ -66,6 +58,10 @@ import { messageText } from "@/libs/games/conversation";
 import { prepareConversationContext } from "@/libs/games/conversation-actions";
 import { conversationHref, type ConversationReference, messageAnchor } from "@/libs/games/conversation-reference";
 import { useI18n } from "@/libs/i18n/context";
+
+const AskPlayerForm = dynamic(() => import("@/components/ask-player-form"), {
+  loading: () => <Skeleton className="h-32 w-full" />,
+});
 
 export function ChatThread({
   gameId,
@@ -463,16 +459,6 @@ function MessageLinkScroll({ gameId }: { gameId: string }) {
 }
 
 /**
- * The name the question submits under.
- *
- * The primitive is built for a run of questions and reads answers off the form
- * by item name; a card holds exactly one, so one constant name covers it.
- */
-const ASK_ITEM = "answer";
-
-type AskPlayerOption = { id: string; label: string; description?: string };
-
-/**
  * The agent's question, waiting on an answer from the player.
  *
  * The tool has no `execute`, so the turn ends here with the call unresolved
@@ -519,39 +505,7 @@ function AskPlayerCard({
       </Marker>
 
       {onAnswer && part.state === "input-available" ? (
-        <Questionnaire
-          shortcuts="letters"
-          onSubmit={(event) => {
-            // The primitive validates first and only calls this once an option
-            // is picked; without this the form would navigate the page.
-            event.preventDefault();
-
-            const picked = new FormData(event.currentTarget).get(ASK_ITEM);
-            const option = asked.options.find(({ id }) => id === picked);
-
-            if (option) {
-              onAnswer(option);
-            }
-          }}
-        >
-          <QuestionnaireItem name={ASK_ITEM} required>
-            <QuestionnaireTitle>{asked.question}</QuestionnaireTitle>
-            <QuestionnaireChoices>
-              {asked.options.map((option) => (
-                <QuestionnaireChoice key={option.id} value={option.id}>
-                  {option.label}
-                  {option.description && (
-                    <QuestionnaireChoiceDescription>{option.description}</QuestionnaireChoiceDescription>
-                  )}
-                </QuestionnaireChoice>
-              ))}
-            </QuestionnaireChoices>
-            <QuestionnaireError>{chat.chooseAnswer}</QuestionnaireError>
-          </QuestionnaireItem>
-          <QuestionnaireActions>
-            <QuestionnaireSubmit size="sm">{chat.submitAnswer}</QuestionnaireSubmit>
-          </QuestionnaireActions>
-        </Questionnaire>
+        <AskPlayerForm question={asked.question} options={asked.options} onAnswer={onAnswer} />
       ) : (
         // Settled: the options were a way to answer, and once answered they
         // are noise. What stays is what was asked and what was picked.
