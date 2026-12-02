@@ -399,6 +399,7 @@ export function ChatThread({
           onSubmit={handleSubmit}
           onStop={() => void stopGeneration()}
           streaming={canStop}
+          followUp={composerDisabled ? undefined : inBackground ? "working" : phase === "idle" ? "ready" : undefined}
           disabled={composerDisabled}
           sendDisabled={busy || needsReconnect}
           placeholder={outOfCredits ? chat.outOfCredits : pendingQuestion ? chat.answerAbove : chat.prompt}

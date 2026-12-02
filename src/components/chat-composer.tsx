@@ -1,8 +1,8 @@
 "use client";
 
 import { useAtom } from "jotai";
-import { ArrowUpIcon, BoxIcon, LinkIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
-import { type ClipboardEvent, type DragEvent, type Ref, useRef, useState } from "react";
+import { ArrowUpIcon, BoxIcon, LinkIcon, ListPlusIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
+import { type ClipboardEvent, type DragEvent, type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
   Attachment,
@@ -39,6 +39,7 @@ export function ChatComposer({
   onSubmit,
   onStop,
   streaming = false,
+  followUp,
   disabled = false,
   sendDisabled = false,
   placeholder,
@@ -56,8 +57,8 @@ export function ChatComposer({
   ) => Promise<void>;
   /** Cancels the turn in flight. Required for the button to offer a stop. */
   onStop?: () => void;
-  /** A turn is in flight, so the submit button becomes a stop button. */
   streaming?: boolean;
+  followUp?: "working" | "ready";
   disabled?: boolean;
   sendDisabled?: boolean;
   placeholder?: string;
@@ -75,20 +76,24 @@ export function ChatComposer({
   const [checkingReference, setCheckingReference] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [scheduled, setScheduled] = useState<{ draft: typeof draft; mode: GameMode }>();
   const submittingRef = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const locked = disabled || submitting;
+  if (scheduled && (!followUp || scheduled.draft !== draft)) setScheduled(undefined);
+
+  const queued = Boolean(followUp && scheduled?.draft === draft);
+  const locked = disabled || submitting || queued;
   const prompt = draft.prompt.trim();
-  const canSubmit = prompt.length > 0 && !locked && !sendDisabled && !streaming && !fileError && !checkingReference;
-  // Stop replaces send rather than sitting beside it, so the one button in the
-  // corner always drives the turn: start it, then end it.
+  const validDraft = prompt.length > 0 && !disabled && !submitting && !fileError && !checkingReference;
+  const canSubmit = validDraft && !sendDisabled && !streaming;
+  const canQueue = validDraft && followUp === "working" && !queued;
   const canStop = streaming && Boolean(onStop);
+  const submitLabel = followUp === "working" ? chat.queueFollowUp : chat.send;
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
+  async function submitDraft(submittedMode: GameMode) {
     if (!canSubmit || submittingRef.current) return;
     submittingRef.current = true;
+    setScheduled(undefined);
     setSubmitting(true);
     try {
       const attachment = asset ? new FormData() : undefined;
@@ -96,7 +101,7 @@ export function ChatComposer({
       setReferenceError(undefined);
       await onSubmit(
         prompt,
-        mode,
+        submittedMode,
         attachment,
         references.map(({ reference }) => reference),
         () => setDraft((current) => (current === draft ? { ...emptyChatDraft, mode: draft.mode } : current)),
@@ -105,6 +110,21 @@ export function ChatComposer({
       submittingRef.current = false;
       setSubmitting(false);
     }
+  }
+
+  const submitFollowUp = useEffectEvent(() => {
+    if (scheduled?.draft === draft) void submitDraft(scheduled.mode);
+  });
+
+  useEffect(() => {
+    if (queued && followUp === "ready" && canSubmit) submitFollowUp();
+  }, [canSubmit, followUp, queued]);
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (queued) return;
+    if (canQueue) setScheduled({ draft, mode });
+    else void submitDraft(mode);
   }
 
   async function attachReference(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -160,7 +180,7 @@ export function ChatComposer({
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="w-full">
+    <form onSubmit={handleSubmit} className="w-full">
       <InputGroup
         className="relative rounded-2xl bg-card shadow-xs has-disabled:bg-card has-disabled:opacity-100 motion-reduce:transition-none dark:bg-card dark:has-disabled:bg-card"
         onDragOver={handleDragOver}
@@ -270,7 +290,7 @@ export function ChatComposer({
           rows={1}
           className="field-sizing-content max-h-44 min-h-14 px-4 pt-3.5 text-sm"
         />
-        <InputGroupAddon align="block-end">
+        <InputGroupAddon align="block-end" className="flex-wrap">
           <input
             ref={fileInput}
             type="file"
@@ -322,20 +342,66 @@ export function ChatComposer({
               </SelectGroup>
             </SelectContent>
           </Select>
-          <ActionTooltip label={canStop ? chat.stop : chat.send}>
-            <Button
-              type={canStop ? "button" : "submit"}
-              size="icon-lg"
-              onClick={canStop ? onStop : undefined}
-              disabled={!canStop && !canSubmit}
-              aria-label={canStop ? chat.stop : chat.send}
-              className="ml-auto rounded-full pointer-coarse:size-11 motion-safe:[&>svg]:animate-in motion-safe:[&>svg]:duration-150 motion-safe:[&>svg]:fade-in-60 motion-safe:[&>svg]:zoom-in-90"
-            >
-              {canStop ? <SquareIcon className="fill-current" /> : <ArrowUpIcon />}
-            </Button>
-          </ActionTooltip>
+          <div className="ml-auto flex items-center gap-1">
+            {canStop && (
+              <ActionTooltip label={chat.stop}>
+                <Button
+                  type="button"
+                  variant={followUp === "working" ? "outline" : "default"}
+                  size="icon-lg"
+                  onClick={() => {
+                    setScheduled(undefined);
+                    onStop?.();
+                  }}
+                  aria-label={chat.stop}
+                  className="rounded-full pointer-coarse:size-11"
+                >
+                  <SquareIcon className="fill-current" />
+                </Button>
+              </ActionTooltip>
+            )}
+            {(!canStop || followUp === "working") && (
+              <ActionTooltip label={submitLabel}>
+                <Button
+                  type="submit"
+                  size={followUp === "working" ? "lg" : "icon-lg"}
+                  disabled={queued || (!canSubmit && !canQueue)}
+                  aria-label={submitLabel}
+                  className="rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11 motion-safe:[&>svg]:animate-in motion-safe:[&>svg]:duration-150 motion-safe:[&>svg]:fade-in-60 motion-safe:[&>svg]:zoom-in-90"
+                >
+                  {followUp === "working" ? (
+                    <>
+                      <ListPlusIcon aria-hidden />
+                      {submitLabel}
+                    </>
+                  ) : (
+                    <ArrowUpIcon aria-hidden />
+                  )}
+                </Button>
+              </ActionTooltip>
+            )}
+          </div>
         </InputGroupAddon>
       </InputGroup>
+      {queued && (
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border bg-card px-3 py-1 text-sm">
+          <p role="status" className="text-muted-foreground">
+            {chat.followUpQueued}
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="pointer-coarse:min-h-11"
+            onClick={(event) => {
+              setScheduled(undefined);
+              event.currentTarget.form?.querySelector("textarea")?.focus();
+            }}
+          >
+            {chat.editFollowUp}
+          </Button>
+        </div>
+      )}
       {submitting && (asset || pendingLabel || references.length > 0) && (
         <p role="status" className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner aria-hidden />
