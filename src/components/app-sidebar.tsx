@@ -428,7 +428,7 @@ function WorkspaceSidebar({
                             render={<CollapsibleTrigger />}
                             className="group/project pr-14! pointer-coarse:min-h-11 pointer-coarse:pr-24!"
                           >
-                            <ChevronRightIcon className="size-3! text-muted-foreground transition-transform group-data-panel-open/project:rotate-90" />
+                            <ChevronRightIcon className="size-3! text-muted-foreground group-data-panel-open/project:rotate-90 motion-safe:transition-transform" />
                             {project.pinned ? <PinIcon aria-hidden /> : <FolderIcon aria-hidden />}
                             <span>{project.title}</span>
                           </SidebarMenuButton>
@@ -472,7 +472,7 @@ function WorkspaceSidebar({
                 <SidebarGroupLabel render={<CollapsibleTrigger />} className="group/archive w-full gap-2">
                   <ArchiveIcon />
                   {conversations.archived}
-                  <ChevronRightIcon className="ml-auto size-3! transition-transform group-data-panel-open/archive:rotate-90" />
+                  <ChevronRightIcon className="ml-auto size-3! group-data-panel-open/archive:rotate-90 motion-safe:transition-transform" />
                 </SidebarGroupLabel>
                 <CollapsibleContent>{renderRows(archivedGames)}</CollapsibleContent>
               </Collapsible>

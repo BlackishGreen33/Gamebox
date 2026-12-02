@@ -56,7 +56,11 @@ export function CopyChatText({ text, code = false }: { text: string; code?: bool
           }
         }}
       >
-        {status === "copied" ? <CheckIcon /> : <CopyIcon />}
+        {status === "copied" ? (
+          <CheckIcon className="text-primary motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-60 motion-safe:zoom-in-75" />
+        ) : (
+          <CopyIcon />
+        )}
       </MessageAction>
       <span role="status" className={status === "copyFailed" ? "text-xs text-destructive" : "sr-only"}>
         {status && chat[status]}

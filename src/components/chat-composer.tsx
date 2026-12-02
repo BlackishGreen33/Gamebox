@@ -29,6 +29,9 @@ import {
   parseConversationLink,
 } from "@/libs/games/conversation-reference";
 import { useI18n } from "@/libs/i18n/context";
+import { cn } from "@/utils/cn";
+
+const feedbackMotion = "motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-60";
 
 export function ChatComposer({
   draftId,
@@ -174,7 +177,12 @@ export function ChatComposer({
         }}
       >
         {dragging && !locked && (
-          <div className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-2xl border border-dashed border-primary bg-card/95 p-3 text-center text-sm font-medium text-primary">
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-2xl border border-dashed border-primary bg-card/95 p-3 text-center text-sm font-medium text-primary",
+              feedbackMotion,
+            )}
+          >
             {composer.dropAsset}
           </div>
         )}
@@ -184,7 +192,7 @@ export function ChatComposer({
               const path = conversationHref(reference);
               const removeLabel = conversations.removeReference.replace("{title}", () => title);
               return (
-                <Badge key={path} variant="outline" className="h-auto max-w-full gap-1.5 pr-1">
+                <Badge key={path} variant="outline" className={cn("h-auto max-w-full gap-1.5 pr-1", feedbackMotion)}>
                   <LinkIcon aria-hidden />
                   <span className="min-w-0 truncate" title={title}>
                     {title}
@@ -217,7 +225,10 @@ export function ChatComposer({
           <Attachment
             size="xs"
             state={submitting ? "uploading" : "idle"}
-            className="mt-2.5 ml-3 max-w-[calc(100%-1.5rem)] min-w-0 flex-nowrap self-start border-solid pr-1"
+            className={cn(
+              "mt-2.5 ml-3 max-w-[calc(100%-1.5rem)] min-w-0 flex-nowrap self-start border-solid pr-1",
+              feedbackMotion,
+            )}
           >
             <AttachmentMedia>
               <BoxIcon aria-hidden />
@@ -301,7 +312,7 @@ export function ChatComposer({
                 <SelectValue />
               </SelectTrigger>
             </ActionTooltip>
-            <SelectContent side="top" align="start" alignItemWithTrigger={false} className="motion-reduce:animate-none">
+            <SelectContent side="top" align="start" alignItemWithTrigger={false}>
               <SelectGroup>
                 {gameModes.map((item) => (
                   <SelectItem key={item} value={item} className="pointer-coarse:min-h-11">
@@ -318,7 +329,7 @@ export function ChatComposer({
               onClick={canStop ? onStop : undefined}
               disabled={!canStop && !canSubmit}
               aria-label={canStop ? chat.stop : chat.send}
-              className="ml-auto rounded-full pointer-coarse:size-11"
+              className="ml-auto rounded-full pointer-coarse:size-11 motion-safe:[&>svg]:animate-in motion-safe:[&>svg]:duration-150 motion-safe:[&>svg]:fade-in-60 motion-safe:[&>svg]:zoom-in-90"
             >
               {canStop ? <SquareIcon className="fill-current" /> : <ArrowUpIcon />}
             </Button>

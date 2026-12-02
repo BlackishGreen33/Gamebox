@@ -47,7 +47,7 @@ export function ToolActivity({ parts, active }: { parts: [ToolPart, ...ToolPart[
   const interrupted = !active && parts.some((part) => toolCallStatus(part.state) === "active");
   return (
     <Collapsible data-slot="trace" className="w-full min-w-0">
-      <CollapsibleTrigger className="group/trace flex w-fit max-w-full items-center gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
+      <CollapsibleTrigger className="group/trace flex w-fit max-w-full items-center gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
         {running ? (
           <Spinner aria-hidden className="size-3.5 shrink-0 text-primary" />
         ) : (
@@ -63,10 +63,12 @@ export function ToolActivity({ parts, active }: { parts: [ToolPart, ...ToolPart[
           className="size-3.5 shrink-0 group-aria-expanded/trace:rotate-90 motion-safe:transition-transform"
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="ml-2 flex flex-col gap-2 border-l py-1 pl-3">
-        {parts.map((part) => (
-          <ToolCallMarker key={part.toolCallId} part={part} active={active} />
-        ))}
+      <CollapsibleContent>
+        <div className="ml-2 flex flex-col gap-2 border-l py-1 pl-3">
+          {parts.map((part) => (
+            <ToolCallMarker key={part.toolCallId} part={part} active={active} />
+          ))}
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );

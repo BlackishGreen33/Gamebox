@@ -52,6 +52,32 @@ test("language selection updates the page and survives reloads and auth navigati
   await expect(language).toHaveAttribute("lang", "en-US");
 });
 
+test("the language menu respects reduced motion and restores keyboard focus", async ({ page }) => {
+  await page.route("https://**/*", (route) => route.abort());
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/sign-in");
+
+  const trigger = page.getByRole("combobox", { name: "Language" });
+  const menu = page.getByRole("listbox");
+  const popup = page.locator("[data-slot=select-content]");
+  await trigger.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu).toBeVisible();
+  await expect(popup).toHaveCSS("transition-property", "scale, opacity");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.keyboard.press("ArrowDown");
+  await expect(menu).toBeVisible();
+  await expect(popup).toHaveCSS("transition-duration", "0s");
+  await expect(menu.getByRole("option", { name: "English", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
 for (const route of ["preview", "chat"]) {
   test(`the ${route} route returns a private 404 without an active organization`, async ({ request }) => {
     const response = await request.get(`/api/games/${gameId}/${route}`, { maxRedirects: 0 });

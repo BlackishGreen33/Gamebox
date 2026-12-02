@@ -11,8 +11,10 @@ import { useCallback, useState } from "react";
 import { HeaderGameMenu, MobileSidebarTrigger } from "@/components/app-sidebar";
 import { ChatThread } from "@/components/chat-thread";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/ui/empty";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { gamePreviewRevision } from "@/libs/games/chat-delivery";
@@ -28,6 +30,8 @@ const previewOpenPreference = atom(true);
 const chatPanelWidth = atom(40);
 const chatPanelId = "game-chat-panel";
 const previewPanelId = "game-preview-panel";
+const viewToggleClassName =
+  "relative rounded-md text-muted-foreground transition-colors hover:bg-transparent aria-pressed:bg-transparent aria-pressed:text-foreground motion-safe:transition-[color,scale] motion-safe:active:scale-[0.97] pointer-coarse:min-h-11";
 
 function PreviewLoading() {
   const { messages } = useI18n();
@@ -136,26 +140,31 @@ export function GameChat({
         </div>
       </header>
       <div className="border-b border-border/70 px-4 py-2 md:hidden">
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
-          <Button
-            variant="ghost"
-            aria-pressed={view === "chat"}
-            onClick={() => setView("chat")}
-            className="h-9 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs motion-reduce:transition-none pointer-coarse:min-h-11 pointer-coarse:[&:not([aria-pressed=true]):hover]:bg-transparent"
-          >
+        <ToggleGroup
+          aria-label={preview.viewLabel}
+          value={[view]}
+          onValueChange={([next]) => {
+            if (next === "chat" || next === "preview") setView(next);
+          }}
+          size="lg"
+          className="relative isolate grid w-full grid-cols-2 gap-1 bg-muted p-1"
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.375rem)] rounded-md bg-background shadow-xs motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out",
+              view === "preview" && "translate-x-[calc(100%+0.25rem)]",
+            )}
+          />
+          <ToggleGroupItem value="chat" aria-controls={chatPanelId} className={viewToggleClassName}>
             <MessageSquareIcon aria-hidden />
             {preview.chatTab}
-          </Button>
-          <Button
-            variant="ghost"
-            aria-pressed={view === "preview"}
-            onClick={() => setView("preview")}
-            className="h-9 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs motion-reduce:transition-none pointer-coarse:min-h-11 pointer-coarse:[&:not([aria-pressed=true]):hover]:bg-transparent"
-          >
+          </ToggleGroupItem>
+          <ToggleGroupItem value="preview" aria-controls={previewPanelId} className={viewToggleClassName}>
             <Gamepad2Icon aria-hidden />
             {preview.tab}
-          </Button>
-        </div>
+          </ToggleGroupItem>
+        </ToggleGroup>
       </div>
       <div className="min-h-0 flex-1">
         <ResizablePanelGroup
@@ -182,16 +191,28 @@ export function GameChat({
           <ResizableHandle
             withHandle
             aria-label={preview.resize}
-            className={cn("max-md:hidden", !previewOpen && "hidden")}
+            className={cn(
+              "transition-colors hover:bg-ring/50 focus-visible:bg-ring max-md:hidden",
+              !previewOpen && "hidden",
+            )}
           />
-          <ResizablePanel id={previewPanelId} defaultSize={`${100 - chatWidth}%`} minSize="30" className="min-w-0">
+          <ResizablePanel
+            id={previewPanelId}
+            defaultSize={`${100 - chatWidth}%`}
+            minSize="30"
+            className="min-w-0 motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-70"
+          >
             {previewActivated && previewState.available ? (
               <ChatPreview gameId={gameId} revision={previewState.revision} visible={previewVisible} />
             ) : (
-              <div className="flex h-full flex-col items-center justify-center gap-3 bg-muted/25 p-6 text-center text-sm">
-                <Gamepad2Icon className="size-5 text-muted-foreground" aria-hidden />
-                <p className="text-muted-foreground">{preview.notReady}</p>
-              </div>
+              <Empty className="h-full rounded-none bg-muted/25">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Gamepad2Icon aria-hidden />
+                  </EmptyMedia>
+                  <EmptyDescription>{preview.notReady}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
             )}
           </ResizablePanel>
         </ResizablePanelGroup>
