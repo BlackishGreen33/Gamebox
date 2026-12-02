@@ -21,7 +21,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { AskPlayerOption } from "@/components/ask-player-form";
 import { ChatComposer } from "@/components/chat-composer";
-import { ChatMarkdown, CopyChatText, MessageAction } from "@/components/chat-markdown";
+import { ChatMarkdown } from "@/components/chat-markdown";
+import { CopyChatText, MessageAction } from "@/components/chat-message-actions";
 import { chatMessageBlocks, ToolActivity, ToolCallMarker } from "@/components/chat-tool-activity";
 import { copyConversationLink, ForkDialog } from "@/components/conversation-dialogs";
 import { GameboxLogo } from "@/components/gamebox-logo";
