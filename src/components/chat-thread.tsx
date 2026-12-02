@@ -51,6 +51,7 @@ import {
   QuestionnaireChoiceDescription,
   QuestionnaireChoices,
   QuestionnaireError,
+  QuestionnaireInput,
   QuestionnaireItem,
   QuestionnaireSubmit,
   QuestionnaireTitle,
@@ -60,7 +61,7 @@ import { ActionTooltip } from "@/components/ui/tooltip";
 import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useGameChat } from "@/hooks/use-game-chat";
 import { uploadGameAsset } from "@/libs/games/actions";
-import { ASK_PLAYER } from "@/libs/games/chat-delivery";
+import { ASK_PLAYER, askPlayerAnswerSchema, MAX_CUSTOM_ANSWER_LENGTH } from "@/libs/games/chat-delivery";
 import { type GameMode, readGameChatOptions } from "@/libs/games/chat-options";
 import { messageText } from "@/libs/games/conversation";
 import { prepareConversationContext } from "@/libs/games/conversation-actions";
@@ -266,7 +267,7 @@ export function ChatThread({
                                   active={active}
                                   onAnswer={
                                     canAnswer && message.id === lastMessage?.id
-                                      ? (option) => void answerQuestion(part.toolCallId, option)
+                                      ? (option) => answerQuestion(part.toolCallId, option)
                                       : undefined
                                   }
                                 />
@@ -489,10 +490,12 @@ function AskPlayerCard({
 }: {
   part: ToolUIPart | DynamicToolUIPart;
   active: boolean;
-  onAnswer?: (option: AskPlayerOption) => void;
+  onAnswer?: (option: AskPlayerOption) => Promise<void>;
 }) {
   const { messages } = useI18n();
   const { chat } = messages;
+  const customInput = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
   const asked = askPlayerInput(part.input);
 
   // Nothing to put to anyone until the whole question has arrived — the input
@@ -521,16 +524,25 @@ function AskPlayerCard({
       {onAnswer && part.state === "input-available" ? (
         <Questionnaire
           shortcuts="letters"
-          onSubmit={(event) => {
-            // The primitive validates first and only calls this once an option
-            // is picked; without this the form would navigate the page.
+          onSubmit={async (event) => {
             event.preventDefault();
+            if (submitting.current) return;
 
             const picked = new FormData(event.currentTarget).get(ASK_ITEM);
-            const option = asked.options.find(({ id }) => id === picked);
+            if (typeof picked !== "string") return;
+            const option =
+              customInput.current?.form === event.currentTarget
+                ? { id: "", label: picked.trim() }
+                : asked.options.find(({ id }) => id === picked);
+            if (!option || !askPlayerAnswerSchema.safeParse({ optionId: option.id, label: option.label }).success) {
+              return;
+            }
 
-            if (option) {
-              onAnswer(option);
+            submitting.current = true;
+            try {
+              await onAnswer(option);
+            } finally {
+              submitting.current = false;
             }
           }}
         >
@@ -545,6 +557,12 @@ function AskPlayerCard({
                   )}
                 </QuestionnaireChoice>
               ))}
+              <QuestionnaireInput
+                ref={customInput}
+                aria-label={chat.customAnswer}
+                placeholder={chat.customAnswer}
+                maxLength={MAX_CUSTOM_ANSWER_LENGTH}
+              />
             </QuestionnaireChoices>
             <QuestionnaireError>{chat.chooseAnswer}</QuestionnaireError>
           </QuestionnaireItem>
@@ -630,7 +648,7 @@ function askPlayerInput(input: unknown): {
   };
 }
 
-/** The label of the option the player picked, out of the tool's output. */
+/** The player's answer, out of the tool's output. */
 function askPlayerAnswer(output: unknown): string | undefined {
   if (typeof output !== "object" || output === null) {
     return undefined;

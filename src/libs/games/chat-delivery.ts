@@ -5,6 +5,18 @@ import { readGameChatOptions } from "@/libs/games/chat-options";
 import { isReferenceContext } from "@/libs/games/conversation-reference";
 
 export const ASK_PLAYER = "ask_player";
+export const MAX_CUSTOM_ANSWER_LENGTH = 2000;
+
+export const askPlayerAnswerSchema = z
+  .object({
+    optionId: z.string().describe("The selected option ID, or an empty string for a written answer."),
+    label: z.string().describe("The selected option label or the player's written answer."),
+  })
+  .refine(
+    ({ optionId, label }) =>
+      optionId !== "" || (label === label.trim() && label.length > 0 && label.length <= MAX_CUSTOM_ANSWER_LENGTH),
+    { path: ["label"], message: "Invalid written answer" },
+  );
 
 export function toolCallPath(input: unknown) {
   return typeof input === "object" && input !== null && "path" in input && typeof input.path === "string" && input.path
@@ -96,7 +108,7 @@ const toolAnswer = z
   .object({
     toolCallId: z.string(),
     state: z.literal("output-available"),
-    output: z.object({ optionId: z.string(), label: z.string() }),
+    output: askPlayerAnswerSchema,
   })
   .and(
     z.discriminatedUnion("type", [

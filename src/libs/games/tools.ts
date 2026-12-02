@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { GAME_DIR, getGameSandbox } from "@/libs/daytona/utils";
 import { blenderAsset, buildBlenderAsset, inspectBlenderAsset, optimizeBlenderAsset } from "@/libs/games/blender";
+import { askPlayerAnswerSchema } from "@/libs/games/chat-delivery";
 import { gameAssetPath } from "@/libs/games/chat-options";
 import { describeError, elapsed, logger } from "@/libs/observability";
 
@@ -41,7 +42,7 @@ const LIST_DEPTH = 5;
  */
 const askPlayer = tool({
   description:
-    "Put one design question to the player and wait for their answer. Use it to settle a part of the game they haven't decided yet — on the opening turn, to work out what the game actually is before writing any of it. One question per call: the turn stops here until they pick, then carries on, so ask the next one after this answer rather than folding several into one.",
+    "Put one design question to the player and wait for their answer. Use it to settle a part of the game they haven't decided yet — on the opening turn, to work out what the game actually is before writing any of it. One question per call: the turn stops here until they answer, then carries on. An empty optionId means they wrote their own answer; use the label as their decision.",
   inputSchema: z.object({
     // First in the schema so it is generated first: naming the part of the
     // game up front keeps the options on one axis, so the player picks
@@ -81,10 +82,7 @@ const askPlayer = tool({
         "The answers to choose between. Each one a different game you would be happy to build — no filler option, and nothing that asks them to write the answer themselves.",
       ),
   }),
-  outputSchema: z.object({
-    optionId: z.string().describe("The id of the option the player picked."),
-    label: z.string().describe("The label of the option the player picked."),
-  }),
+  outputSchema: askPlayerAnswerSchema,
 });
 
 /**

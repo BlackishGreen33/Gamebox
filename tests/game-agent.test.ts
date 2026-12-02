@@ -76,7 +76,10 @@ it("replies to a greeting without opening a Daytona sandbox", async () => {
   }
 });
 
-it("keeps the tool limits and attachment across a planning question and a later build", async () => {
+it.each([
+  { optionId: "walk", label: "Walk" },
+  { optionId: "", label: "按住空白鍵滑翔，鬆開後降落" },
+])("keeps the planning answer and attachment across turns ($label)", async (answer) => {
   const input = {
     dimension: "controls",
     question: "How should the player move?",
@@ -135,10 +138,21 @@ it("keeps the tool limits and attachment across a planning question and a later 
           state: "output-available",
           toolCallId: "controls",
           input,
-          output: { optionId: "walk", label: "Walk" },
+          output: answer,
         },
       ],
     });
+    expect(vi.mocked(saveGameMessages).mock.lastCall?.[0].messages.at(-1)?.parts).toContainEqual(
+      expect.objectContaining({ type: "tool-ask_player", toolCallId: "controls", output: answer }),
+    );
+    expect(model.doStreamCalls.at(-1)?.prompt).toContainEqual(
+      expect.objectContaining({
+        role: "tool",
+        content: expect.arrayContaining([
+          expect.objectContaining({ toolName: "ask_player", output: { type: "json", value: answer } }),
+        ]),
+      }),
+    );
     await chat.sendMessage({
       id: "u2",
       role: "user",
