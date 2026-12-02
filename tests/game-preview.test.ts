@@ -1,12 +1,13 @@
 import { PgDialect } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { auth, select, where, execute, startGameServer, getSignedPreviewUrl } = vi.hoisted(() => ({
+const { auth, select, where, execute, getSandbox, executeCommand, getSignedPreviewUrl } = vi.hoisted(() => ({
   auth: vi.fn(),
   select: vi.fn(),
   where: vi.fn(),
   execute: vi.fn(),
-  startGameServer: vi.fn(),
+  getSandbox: vi.fn(),
+  executeCommand: vi.fn(),
   getSignedPreviewUrl: vi.fn(),
 }));
 
@@ -16,11 +17,8 @@ vi.mock("@/libs/db", async () => ({
   games: (await import("@/libs/db/schema")).games,
   db: { select },
 }));
-vi.mock("@/libs/daytona/utils", () => ({
-  PREVIEW_PORT: 3000,
-  PREVIEW_URL_TTL_SECONDS: 3600,
-  startGameServer,
-}));
+vi.mock("@/libs/db/client", () => ({ db: {}, games: {} }));
+vi.mock("@/libs/daytona/client", () => ({ getDaytona: () => ({ get: getSandbox }) }));
 vi.mock("@sentry/nextjs", () => ({
   captureException: vi.fn(),
   getIsolationScope: () => ({ setTags: vi.fn() }),
@@ -34,7 +32,7 @@ const orgId = "org_gamebox_test";
 const sandboxId = "sandbox_gamebox_test";
 const url = "https://gamebox.test/preview?token=fixture";
 
-function preview(id = gameId) {
+async function preview(id = gameId) {
   return GET(new Request(`http://localhost/api/games/${id}/preview`));
 }
 
@@ -43,7 +41,8 @@ beforeEach(() => {
   auth.mockResolvedValue({ userId: "user_gamebox_test", orgId });
   select.mockReturnValue({ from: () => ({ where, execute }) });
   execute.mockResolvedValue([{ sandboxId }]);
-  startGameServer.mockResolvedValue({ sandbox: { getSignedPreviewUrl } });
+  getSandbox.mockResolvedValue({ id: sandboxId, state: "started", process: { executeCommand }, getSignedPreviewUrl });
+  executeCommand.mockResolvedValue({ exitCode: 0, result: "reused" });
   getSignedPreviewUrl.mockResolvedValue({ url });
 });
 
@@ -53,7 +52,7 @@ describe("GET /api/games/:id/preview", () => {
 
     expect((await preview()).status).toBe(404);
     expect(select).not.toHaveBeenCalled();
-    expect(startGameServer).not.toHaveBeenCalled();
+    expect(getSandbox).not.toHaveBeenCalled();
   });
 
   it("returns 404 before querying the database for an invalid game ID", async () => {
@@ -72,7 +71,7 @@ describe("GET /api/games/:id/preview", () => {
     const query = new PgDialect().sqlToQuery(predicate);
     expect(query.sql).toContain('"games"."org_id"');
     expect(query.params).toEqual([gameId, orgId]);
-    expect(startGameServer).not.toHaveBeenCalled();
+    expect(getSandbox).not.toHaveBeenCalled();
   });
 
   it("returns 409 until the sandbox exists", async () => {
@@ -84,21 +83,48 @@ describe("GET /api/games/:id/preview", () => {
     await expect(response.json()).resolves.toEqual({
       error: "Game has no sandbox yet",
     });
-    expect(startGameServer).not.toHaveBeenCalled();
+    expect(getSandbox).not.toHaveBeenCalled();
   });
 
-  it("returns the signed URL with caching disabled", async () => {
-    const response = await preview();
+  it("signs while checking the running server and returns the URL only when ready", async () => {
+    const health = Promise.withResolvers<{ exitCode: number; result: string }>();
+    executeCommand.mockReturnValueOnce(health.promise);
+    const returned = vi.fn();
+    const pending = preview().then((response) => {
+      returned();
+      return response;
+    });
+
+    try {
+      await vi.waitFor(() => expect(getSignedPreviewUrl).toHaveBeenCalledWith(3000, 3600));
+      expect(returned).not.toHaveBeenCalled();
+    } finally {
+      health.resolve({ exitCode: 0, result: "reused" });
+    }
+
+    const response = await pending;
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     await expect(response.json()).resolves.toEqual({ url });
-    expect(startGameServer).toHaveBeenCalledWith(sandboxId);
-    expect(getSignedPreviewUrl).toHaveBeenCalledWith(3000, 3600);
+    expect(getSandbox).toHaveBeenCalledWith(sandboxId);
+  });
+
+  it("starts and checks the server in one call before retrying a failed signature", async () => {
+    executeCommand.mockResolvedValueOnce({ exitCode: 0, result: "" });
+    getSignedPreviewUrl.mockRejectedValueOnce(new Error("Port unavailable"));
+
+    const response = await preview();
+
+    expect(response.status).toBe(200);
+    expect(executeCommand).toHaveBeenCalledTimes(1);
+    expect(executeCommand.mock.calls[0][0]).toContain("python3 -m http.server");
+    expect(getSignedPreviewUrl).toHaveBeenCalledTimes(2);
+    expect(getSignedPreviewUrl.mock.invocationCallOrder[1]).toBeGreaterThan(executeCommand.mock.invocationCallOrder[0]);
   });
 
   it("returns a generic 500 if Daytona fails to start the preview", async () => {
-    startGameServer.mockRejectedValue(new Error("Internal sandbox error"));
+    executeCommand.mockResolvedValueOnce({ exitCode: 1, result: "Internal sandbox error" });
 
     const response = await preview();
 

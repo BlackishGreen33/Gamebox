@@ -13,12 +13,13 @@ import {
   SettingsIcon,
   SquarePenIcon,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
   type RefObject,
+  Suspense,
+  use,
   useContext,
   useEffect,
   useEffectEvent,
@@ -27,8 +28,9 @@ import {
   useTransition,
 } from "react";
 
-import { ConversationSearch } from "@/components/conversation-search";
+import { ConversationSearch, conversationSearchId, DrawerConversationSearch } from "@/components/conversation-search";
 import { GameMenu } from "@/components/game-menu";
+import { GameboxLogo } from "@/components/gamebox-logo";
 import { NameDialog } from "@/components/name-dialog";
 import { ProjectMenu } from "@/components/project-menu";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -51,6 +53,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { formatCredits } from "@/libs/billing/format";
@@ -65,7 +68,13 @@ type SidebarData = { games: SidebarGame[]; projects: SidebarProject[] };
 type ChangeGame = (gameId: string, change: GameChange) => Promise<void>;
 type Navigate = (href: string) => void;
 
-const ConversationsContext = createContext<(SidebarData & { changeGame: ChangeGame }) | null>(null);
+const ConversationsContext = createContext<{
+  games: Promise<SidebarGame[]>;
+  projects: Promise<SidebarProject[]>;
+  saved: SidebarChange[];
+  pending: SidebarChange[];
+  changeGame: ChangeGame;
+} | null>(null);
 const composerFocus = atom<{ projectId: string | null } | null>(null);
 
 function updateSidebar(data: SidebarData, action: SidebarChange): SidebarData {
@@ -104,8 +113,21 @@ function updateSidebar(data: SidebarData, action: SidebarChange): SidebarData {
   };
 }
 
-export function useSidebarProjects() {
-  return useContext(ConversationsContext)?.projects;
+function useConversations() {
+  const context = useContext(ConversationsContext);
+  if (!context) throw new Error("Conversations must be used within AppSidebar");
+
+  const data = { games: use(context.games), projects: use(context.projects) };
+  return {
+    ...context.pending.reduce(updateSidebar, context.saved.reduce(updateSidebar, data)),
+    changeGame: context.changeGame,
+  };
+}
+
+export function useSidebarProject(projectId: string) {
+  const context = useContext(ConversationsContext);
+  if (!context) return;
+  return use(context.projects).find(({ id }) => id === projectId);
 }
 
 export function useNewChatFocus(projectId: string | null, input: RefObject<HTMLTextAreaElement | null>) {
@@ -133,20 +155,13 @@ function NewChatLink({
   const { setOpenMobile } = useSidebar();
   const setComposerFocus = useSetAtom(composerFocus);
   const pathname = usePathname();
-  const router = useRouter();
   const href = projectId ? `/?project=${projectId}` : "/";
-  const prefetch = () => {
-    if (pathname !== "/" && projectId) router.prefetch(href);
-  };
 
   return (
-    <Link
+    <WorkspaceLink
       {...props}
       href={href}
-      prefetch={pathname === "/" ? false : projectId ? "auto" : true}
-      onMouseEnter={prefetch}
-      onFocus={prefetch}
-      onTouchStart={prefetch}
+      prefetchOnIntent={pathname !== "/"}
       onNavigate={(event) => {
         event.preventDefault();
         const location = window.location;
@@ -163,9 +178,17 @@ function NewChatLink({
 }
 
 export function HeaderGameMenu({ gameId }: { gameId: string }) {
-  const context = useContext(ConversationsContext);
-  const game = context?.games.find(({ id }) => id === gameId);
-  return game && context ? <GameMenu game={game} projects={context.projects} onOrganize={context.changeGame} /> : null;
+  return (
+    <Suspense fallback={<Skeleton className="size-7 motion-reduce:animate-none" />}>
+      <LoadedHeaderGameMenu gameId={gameId} />
+    </Suspense>
+  );
+}
+
+function LoadedHeaderGameMenu({ gameId }: { gameId: string }) {
+  const { games, projects, changeGame } = useConversations();
+  const game = games.find(({ id }) => id === gameId);
+  return game ? <GameMenu game={game} projects={projects} onOrganize={changeGame} /> : null;
 }
 
 export function MobileSidebarTrigger({ className }: { className?: string }) {
@@ -179,30 +202,28 @@ export function MobileSidebarTrigger({ className }: { className?: string }) {
 
 export function AppSidebar({
   children,
-  games: savedGames,
-  projects: savedProjects,
+  games,
+  projects,
   credits,
   canOrganize,
+  defaultOpen,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
-  games: SidebarGame[];
-  projects: SidebarProject[];
-  credits: bigint | null;
+  games: Promise<SidebarGame[]>;
+  projects: Promise<SidebarProject[]>;
+  credits?: Promise<bigint | null>;
   canOrganize: boolean;
+  defaultOpen: boolean;
 }) {
   const [sidebar, setSidebar] = useState<{
-    source: SidebarData;
-    saved: SidebarData;
+    games: Promise<SidebarGame[]>;
+    projects: Promise<SidebarProject[]>;
+    saved: SidebarChange[];
     pending: SidebarChange[];
-  }>(() => {
-    const source = { games: savedGames, projects: savedProjects };
-    return { source, saved: source, pending: [] };
-  });
-  if (sidebar.source.games !== savedGames || sidebar.source.projects !== savedProjects) {
-    const source = { games: savedGames, projects: savedProjects };
-    setSidebar({ ...sidebar, source, saved: source });
+  }>({ games, projects, saved: [], pending: [] });
+  if (sidebar.games !== games || sidebar.projects !== projects) {
+    setSidebar({ ...sidebar, games, projects, saved: [] });
   }
-  const { games, projects } = sidebar.pending.reduce(updateSidebar, sidebar.saved);
 
   const { mutateAsync: saveSidebarChange } = useMutation({
     // Project-wide archive also changes games, so all sidebar writes preserve click order.
@@ -222,7 +243,7 @@ export function AppSidebar({
     onSettled: (_, error, change) => {
       setSidebar((current) => ({
         ...current,
-        saved: error ? current.saved : updateSidebar(current.saved, change),
+        saved: error ? current.saved : [...current.saved, change],
         pending: current.pending.filter((pending) => pending !== change),
       }));
     },
@@ -231,65 +252,36 @@ export function AppSidebar({
   const changeGame: ChangeGame = (gameId, change) => saveSidebarChange({ gameId, change });
 
   return (
-    <SidebarProvider>
-      <WorkspaceSidebar {...{ games, projects, credits, canOrganize, changeGame, saveSidebarChange }} {...props} />
-      <ConversationsContext.Provider value={{ games, projects, changeGame }}>
+    <SidebarProvider defaultOpen={defaultOpen}>
+      <ConversationsContext.Provider
+        value={{ games, projects, saved: sidebar.saved, pending: sidebar.pending, changeGame }}
+      >
+        <WorkspaceSidebar {...{ games, credits, canOrganize, saveSidebarChange }} {...props} />
         <SidebarInset className="min-w-0">{children}</SidebarInset>
       </ConversationsContext.Provider>
     </SidebarProvider>
   );
 }
 
-function WorkspaceSidebar({
-  games,
-  projects,
-  credits,
-  canOrganize,
-  changeGame,
-  saveSidebarChange,
-  ...props
-}: React.ComponentProps<typeof Sidebar> & {
-  games: SidebarGame[];
-  projects: SidebarProject[];
-  credits: bigint | null;
-  canOrganize: boolean;
-  changeGame: ChangeGame;
-  saveSidebarChange: (change: ProjectSidebarChange) => Promise<void>;
-}) {
-  const pathname = usePathname();
-  const router = useRouter();
-  const [navigating, startNavigation] = useTransition();
-  const { isMobile, setOpenMobile } = useSidebar();
-  const setComposerFocus = useSetAtom(composerFocus);
-  const { locale, messages } = useI18n();
-  const { conversations, sidebar } = messages;
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [projectDialogOpen, setProjectDialogOpen] = useState(false);
-  function navigate(href: string) {
-    if (`${window.location.pathname}${window.location.search}${window.location.hash}` === href) return;
-    startNavigation(() => router.push(href));
-  }
-  function openPage(href: string) {
-    setComposerFocus(null);
-    setOpenMobile(false);
-    navigate(href);
-  }
-  const followLink =
-    (href: string): NonNullable<React.ComponentProps<typeof Link>["onNavigate"]> =>
-    (event) => {
-      event.preventDefault();
-      openPage(href);
-    };
-  const activeGames = games.filter(({ archived }) => !archived);
-  const pinnedGames = activeGames.filter(({ pinned }) => pinned);
-  const archivedGames = games.filter(({ archived }) => archived);
-  const unfiledGames = activeGames.filter(({ projectId, pinned }) => !projectId && !pinned);
-  const sortedProjects = projects.toSorted((a, b) => Number(b.pinned) - Number(a.pinned));
-  const recentTargets = activeGames
-    .slice(0, 3)
-    .filter(({ id }) => pathname !== `/games/${id}`)
-    .slice(0, 2);
+function LoadingConversations() {
+  return (
+    <SidebarGroup aria-busy="true" className="gap-3 px-4 group-data-[collapsible=icon]:hidden">
+      <Skeleton className="h-4 w-2/3 motion-reduce:animate-none" />
+      <Skeleton className="h-4 w-1/2 motion-reduce:animate-none" />
+      <Skeleton className="h-4 w-3/4 motion-reduce:animate-none" />
+    </SidebarGroup>
+  );
+}
 
+function CreditBadge({ credits }: { credits: Promise<bigint | null> }) {
+  const { locale } = useI18n();
+  const balance = use(credits);
+  return balance === null ? null : <SidebarMenuBadge>{formatCredits(balance, locale)}</SidebarMenuBadge>;
+}
+
+function MarkConversationRead() {
+  const { games, changeGame } = useConversations();
+  const pathname = usePathname();
   const lastOpenedPath = useRef<string>(null);
   const readOnOpen = useEffectEvent((path: string) => {
     const unread = games.find((game) => game.unread && path === conversationHref({ gameId: game.id }));
@@ -301,17 +293,32 @@ function WorkspaceSidebar({
     readOnOpen(pathname);
   }, [pathname]);
 
-  useEffect(() => {
-    function handleSearch(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat || event.key.toLowerCase() !== "k") return;
-      if (!event.metaKey && !event.ctrlKey) return;
-      event.preventDefault();
-      setSearchOpen((open) => !open);
-    }
+  return null;
+}
 
-    document.addEventListener("keydown", handleSearch);
-    return () => document.removeEventListener("keydown", handleSearch);
-  }, []);
+function ConversationGroups({
+  canOrganize,
+  followLink,
+  navigate,
+  onNewProject,
+  saveSidebarChange,
+}: {
+  canOrganize: boolean;
+  followLink: (href: string) => NonNullable<React.ComponentProps<typeof Link>["onNavigate"]>;
+  navigate: Navigate;
+  onNewProject: () => void;
+  saveSidebarChange: (change: ProjectSidebarChange) => Promise<void>;
+}) {
+  const { games, projects, changeGame } = useConversations();
+  const pathname = usePathname();
+  const {
+    messages: { conversations, sidebar },
+  } = useI18n();
+  const activeGames = games.filter(({ archived }) => !archived);
+  const pinnedGames = activeGames.filter(({ pinned }) => pinned);
+  const archivedGames = games.filter(({ archived }) => archived);
+  const unfiledGames = activeGames.filter(({ projectId, pinned }) => !projectId && !pinned);
+  const sortedProjects = projects.toSorted((a, b) => Number(b.pinned) - Number(a.pinned));
 
   function renderRows(rows: SidebarGame[]) {
     return (
@@ -324,11 +331,10 @@ function WorkspaceSidebar({
                 isActive={pathname === href}
                 className="pointer-coarse:min-h-11 pointer-coarse:pr-12!"
                 render={
-                  <ConversationLink
+                  <WorkspaceLink
                     href={href}
                     onNavigate={followLink(href)}
                     aria-current={pathname === href ? "page" : undefined}
-                    eager={recentTargets.some(({ id }) => id === game.id)}
                   />
                 }
               >
@@ -356,16 +362,159 @@ function WorkspaceSidebar({
 
   return (
     <>
+      {pinnedGames.length > 0 && (
+        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+          <SidebarGroupLabel>{conversations.pinned}</SidebarGroupLabel>
+          <SidebarGroupContent>{renderRows(pinnedGames)}</SidebarGroupContent>
+        </SidebarGroup>
+      )}
+      {canOrganize && (
+        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+          <SidebarGroupLabel>{conversations.projects}</SidebarGroupLabel>
+          <ActionTooltip label={conversations.newProject}>
+            <SidebarGroupAction aria-label={conversations.newProject} onClick={onNewProject}>
+              <PlusIcon />
+            </SidebarGroupAction>
+          </ActionTooltip>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {sortedProjects.map((project) => {
+                const rows = activeGames.filter(({ projectId }) => projectId === project.id);
+                const newChatLabel = conversations.newProjectChat.replace("{title}", () => project.title);
+                return (
+                  <SidebarMenuItem key={project.id}>
+                    <Collapsible defaultOpen>
+                      <SidebarMenuButton
+                        render={<CollapsibleTrigger />}
+                        className="group/project pr-14! pointer-coarse:min-h-11 pointer-coarse:pr-24!"
+                      >
+                        <ChevronRightIcon className="size-3! text-muted-foreground group-data-panel-open/project:rotate-90 motion-safe:transition-transform" />
+                        {project.pinned ? <PinIcon aria-hidden /> : <FolderIcon aria-hidden />}
+                        <span>{project.title}</span>
+                      </SidebarMenuButton>
+                      <ActionTooltip label={newChatLabel}>
+                        <SidebarMenuAction
+                          showOnHover
+                          className="right-7 pointer-coarse:right-12"
+                          render={<NewChatLink projectId={project.id} navigate={navigate} />}
+                          aria-label={newChatLabel}
+                        >
+                          <SquarePenIcon />
+                        </SidebarMenuAction>
+                      </ActionTooltip>
+                      <ProjectMenu project={project} hasChats={rows.length > 0} onOrganize={saveSidebarChange} />
+                      <CollapsibleContent className="ml-3 border-l border-sidebar-border pl-2">
+                        {renderRows(rows)}
+                      </CollapsibleContent>
+                    </Collapsible>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
+      {(unfiledGames.length > 0 || activeGames.length === 0) && (
+        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+          <SidebarGroupLabel>{sidebar.recents}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            {unfiledGames.length ? (
+              renderRows(unfiledGames)
+            ) : (
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">{sidebar.empty}</p>
+            )}
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
+      {archivedGames.length > 0 && (
+        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+          <Collapsible>
+            <SidebarGroupLabel render={<CollapsibleTrigger />} className="group/archive w-full gap-2">
+              <ArchiveIcon />
+              {conversations.archived}
+              <ChevronRightIcon className="ml-auto size-3! group-data-panel-open/archive:rotate-90 motion-safe:transition-transform" />
+            </SidebarGroupLabel>
+            <CollapsibleContent>{renderRows(archivedGames)}</CollapsibleContent>
+          </Collapsible>
+        </SidebarGroup>
+      )}
+    </>
+  );
+}
+
+function WorkspaceSidebar({
+  games,
+  credits,
+  canOrganize,
+  saveSidebarChange,
+  ...props
+}: React.ComponentProps<typeof Sidebar> & {
+  games: Promise<SidebarGame[]>;
+  credits?: Promise<bigint | null>;
+  canOrganize: boolean;
+  saveSidebarChange: (change: ProjectSidebarChange) => Promise<void>;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [navigating, startNavigation] = useTransition();
+  const { isMobile, openMobile, setOpenMobile } = useSidebar();
+  const setComposerFocus = useSetAtom(composerFocus);
+  const { messages } = useI18n();
+  const { conversations, sidebar } = messages;
+  const searchDialog = useRef<HTMLDialogElement>(null);
+  const [projectDialogOpen, setProjectDialogOpen] = useState(false);
+  function navigate(href: string) {
+    if (`${window.location.pathname}${window.location.search}${window.location.hash}` === href) return;
+    startNavigation(() => router.push(href));
+  }
+  function openPage(href: string) {
+    setComposerFocus(null);
+    setOpenMobile(false);
+    navigate(href);
+  }
+  const followLink =
+    (href: string): NonNullable<React.ComponentProps<typeof Link>["onNavigate"]> =>
+    (event) => {
+      event.preventDefault();
+      openPage(href);
+    };
+  const searchInDrawer = isMobile && openMobile;
+  const selectConversation = (id: string) => openPage(conversationHref({ gameId: id }));
+  const searchButton = (
+    <SidebarMenuButton
+      tooltip={sidebar.search}
+      type="button"
+      aria-keyshortcuts="Control+K Meta+K"
+      className="pointer-coarse:min-h-11"
+      {...(!isMobile && {
+        "aria-haspopup": "dialog" as const,
+        "aria-controls": conversationSearchId,
+        command: "show-modal",
+        commandfor: conversationSearchId,
+        onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+          event.preventDefault();
+          searchDialog.current?.showModal();
+        },
+      })}
+    >
+      <SearchIcon />
+      <span>{sidebar.search}</span>
+    </SidebarMenuButton>
+  );
+
+  return (
+    <>
       <Sidebar collapsible="icon" mobileTitle={sidebar.title} mobileDescription={sidebar.description} {...props}>
         <SidebarHeader className="h-14 flex-row items-center justify-between px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2">
-          <Link
+          <WorkspaceLink
             href="/"
+            prefetchOnIntent={pathname !== "/"}
             onNavigate={followLink("/")}
             className="flex items-center gap-2 group-data-[collapsible=icon]:hidden"
           >
-            <Image src="/logo.svg" alt="" width={22} height={22} className="size-5.5" />
+            <GameboxLogo className="size-5.5" />
             <span className="font-logo text-base">Gamebox</span>
-          </Link>
+          </WorkspaceLink>
           <ActionTooltip label={isMobile ? messages.close : sidebar.toggle} side="right">
             <SidebarTrigger
               aria-label={isMobile ? messages.close : sidebar.toggle}
@@ -388,100 +537,29 @@ function WorkspaceSidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <SidebarMenuButton
-                  tooltip={sidebar.search}
-                  aria-keyshortcuts="Control+K Meta+K"
-                  aria-haspopup="dialog"
-                  aria-expanded={searchOpen}
-                  className="pointer-coarse:min-h-11"
-                  onClick={() => setSearchOpen(true)}
-                >
-                  <SearchIcon />
-                  <span>{sidebar.search}</span>
-                </SidebarMenuButton>
+                {isMobile ? (
+                  <DrawerConversationSearch
+                    active={searchInDrawer}
+                    games={games}
+                    onSelect={selectConversation}
+                    trigger={searchButton}
+                  />
+                ) : (
+                  searchButton
+                )}
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroup>
-          {pinnedGames.length > 0 && (
-            <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-              <SidebarGroupLabel>{conversations.pinned}</SidebarGroupLabel>
-              <SidebarGroupContent>{renderRows(pinnedGames)}</SidebarGroupContent>
-            </SidebarGroup>
-          )}
-          {canOrganize && (
-            <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-              <SidebarGroupLabel>{conversations.projects}</SidebarGroupLabel>
-              <ActionTooltip label={conversations.newProject}>
-                <SidebarGroupAction aria-label={conversations.newProject} onClick={() => setProjectDialogOpen(true)}>
-                  <PlusIcon />
-                </SidebarGroupAction>
-              </ActionTooltip>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {sortedProjects.map((project) => {
-                    const rows = activeGames.filter(({ projectId }) => projectId === project.id);
-                    const newChatLabel = conversations.newProjectChat.replace("{title}", () => project.title);
-                    return (
-                      <SidebarMenuItem key={project.id}>
-                        <Collapsible defaultOpen>
-                          <SidebarMenuButton
-                            render={<CollapsibleTrigger />}
-                            className="group/project pr-14! pointer-coarse:min-h-11 pointer-coarse:pr-24!"
-                          >
-                            <ChevronRightIcon className="size-3! text-muted-foreground group-data-panel-open/project:rotate-90 motion-safe:transition-transform" />
-                            {project.pinned ? <PinIcon aria-hidden /> : <FolderIcon aria-hidden />}
-                            <span>{project.title}</span>
-                          </SidebarMenuButton>
-                          <ActionTooltip label={newChatLabel}>
-                            <SidebarMenuAction
-                              showOnHover
-                              className="right-7 pointer-coarse:right-12"
-                              render={<NewChatLink projectId={project.id} navigate={navigate} />}
-                              aria-label={newChatLabel}
-                            >
-                              <SquarePenIcon />
-                            </SidebarMenuAction>
-                          </ActionTooltip>
-                          <ProjectMenu project={project} hasChats={rows.length > 0} onOrganize={saveSidebarChange} />
-                          <CollapsibleContent className="ml-3 border-l border-sidebar-border pl-2">
-                            {renderRows(rows)}
-                          </CollapsibleContent>
-                        </Collapsible>
-                      </SidebarMenuItem>
-                    );
-                  })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          )}
-          {(unfiledGames.length > 0 || activeGames.length === 0) && (
-            <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-              <SidebarGroupLabel>{sidebar.recents}</SidebarGroupLabel>
-              <SidebarGroupContent>
-                {unfiledGames.length ? (
-                  renderRows(unfiledGames)
-                ) : (
-                  <p className="px-2 py-1.5 text-xs text-muted-foreground">{sidebar.empty}</p>
-                )}
-              </SidebarGroupContent>
-            </SidebarGroup>
-          )}
-          {archivedGames.length > 0 && (
-            <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-              <Collapsible>
-                <SidebarGroupLabel render={<CollapsibleTrigger />} className="group/archive w-full gap-2">
-                  <ArchiveIcon />
-                  {conversations.archived}
-                  <ChevronRightIcon className="ml-auto size-3! group-data-panel-open/archive:rotate-90 motion-safe:transition-transform" />
-                </SidebarGroupLabel>
-                <CollapsibleContent>{renderRows(archivedGames)}</CollapsibleContent>
-              </Collapsible>
-            </SidebarGroup>
-          )}
+          <Suspense fallback={<LoadingConversations />}>
+            <ConversationGroups
+              {...{ canOrganize, followLink, navigate, saveSidebarChange }}
+              onNewProject={() => setProjectDialogOpen(true)}
+            />
+          </Suspense>
         </SidebarContent>
         <SidebarFooter className="border-t border-border/60 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <SidebarMenu>
-            {credits !== null && (
+            {credits && (
               <SidebarMenuItem>
                 <SidebarMenuButton
                   tooltip={sidebar.credits}
@@ -499,7 +577,15 @@ function WorkspaceSidebar({
                   <CoinsIcon />
                   <span>{sidebar.credits}</span>
                 </SidebarMenuButton>
-                <SidebarMenuBadge>{formatCredits(credits, locale)}</SidebarMenuBadge>
+                <Suspense
+                  fallback={
+                    <SidebarMenuBadge>
+                      <Skeleton className="h-3 w-9 motion-reduce:animate-none" />
+                    </SidebarMenuBadge>
+                  }
+                >
+                  <CreditBadge credits={credits} />
+                </Suspense>
               </SidebarMenuItem>
             )}
             <SidebarMenuItem>
@@ -507,9 +593,8 @@ function WorkspaceSidebar({
                 tooltip={messages.settings.title}
                 isActive={pathname === "/settings"}
                 render={
-                  <Link
+                  <WorkspaceLink
                     href="/settings"
-                    prefetch={pathname !== "/settings"}
                     onNavigate={followLink("/settings")}
                     aria-current={pathname === "/settings" ? "page" : undefined}
                   />
@@ -523,6 +608,9 @@ function WorkspaceSidebar({
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
+      <Suspense fallback={null}>
+        <MarkConversationRead />
+      </Suspense>
       {navigating && (
         <div
           role="status"
@@ -533,15 +621,7 @@ function WorkspaceSidebar({
           {sidebar.openingPage}
         </div>
       )}
-      <ConversationSearch
-        games={games}
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-        onSelect={(id) => {
-          setSearchOpen(false);
-          openPage(conversationHref({ gameId: id }));
-        }}
-      />
+      {!searchInDrawer && <ConversationSearch games={games} dialogRef={searchDialog} onSelect={selectConversation} />}
       {projectDialogOpen && (
         <NameDialog
           title={conversations.newProject}
@@ -555,17 +635,15 @@ function WorkspaceSidebar({
   );
 }
 
-function ConversationLink({ eager, ...props }: React.ComponentProps<typeof Link> & { eager: boolean }) {
+function WorkspaceLink({
+  prefetchOnIntent = true,
+  ...props
+}: Omit<React.ComponentProps<typeof Link>, "prefetch"> & { prefetchOnIntent?: boolean }) {
   const [hasIntent, setHasIntent] = useState(false);
-  const warm = () => setHasIntent(true);
+  const canPrefetch = prefetchOnIntent && props["aria-current"] !== "page";
+  const warm = () => {
+    if (canPrefetch) setHasIntent(true);
+  };
 
-  return (
-    <Link
-      {...props}
-      prefetch={props["aria-current"] === "page" ? false : eager || hasIntent ? true : "auto"}
-      onMouseEnter={warm}
-      onFocus={warm}
-      onTouchStart={warm}
-    />
-  );
+  return <Link {...props} prefetch={canPrefetch && hasIntent} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} />;
 }

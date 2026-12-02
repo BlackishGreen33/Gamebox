@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { Hono } from "hono";
 import { handle } from "hono/vercel";
 
-import { PREVIEW_PORT, PREVIEW_URL_TTL_SECONDS, startGameServer } from "@/libs/daytona/utils";
+import { getGamePreviewUrl } from "@/libs/daytona/utils";
 import { games } from "@/libs/db";
 import { getGame } from "@/libs/games/queries";
 import { elapsed } from "@/libs/observability";
@@ -11,7 +11,7 @@ import { elapsed } from "@/libs/observability";
  * The url a game's preview iframe loads.
  *
  * The preview panel calls this on mount, so it is also what brings the game's
- * server up: `startGameServer` reuses whatever is already running, and only
+ * server up: `getGamePreviewUrl` reuses whatever is already running, and only
  * pays the start-up cost on the first load after a sandbox has gone idle.
  *
  * The url is signed rather than the standard token-authenticated preview link,
@@ -27,7 +27,7 @@ const preview = new Hono().get("/api/games/:id/preview", async (c) => {
   const id = c.req.param("id");
   c.header("Cache-Control", "private, no-store");
 
-  // Tags, for the events rather than the logs — a 500 out of `startGameServer`
+  // Tags, for the events rather than the logs — a 500 out of `getGamePreviewUrl`
   // arrives naming the game. Scope attributes would not reach the logs below,
   // which carry the game id themselves.
   Sentry.getIsolationScope().setTags({
@@ -54,8 +54,7 @@ const preview = new Hono().get("/api/games/:id/preview", async (c) => {
     return c.json({ error: "Game has no sandbox yet" }, 409);
   }
 
-  const { sandbox } = await startGameServer(game.sandboxId);
-  const { url } = await sandbox.getSignedPreviewUrl(PREVIEW_PORT, PREVIEW_URL_TTL_SECONDS);
+  const url = await getGamePreviewUrl(game.sandboxId);
 
   // The signed URL is a credential. The sandbox id is safe to log.
   Sentry.logger.info(Sentry.logger.fmt`Served preview url for game ${id}`, {

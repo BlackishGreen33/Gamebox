@@ -2,8 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import * as Sentry from "@sentry/nextjs";
-import type { ChatTransportEvent } from "@trigger.dev/sdk/chat";
-import { useTriggerChatTransport } from "@trigger.dev/sdk/chat/react";
+import type { ChatSessionPersistedState, TriggerChatTransport } from "@trigger.dev/sdk/chat";
 import { type ChatTransport, type UIMessage, type UIMessageChunk, validateUIMessages } from "ai";
 import { hc } from "hono/client";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,8 +13,10 @@ import {
   applyChatInput,
   ASK_PLAYER,
   chatDeliveryId,
+  pendingChatDeliveryId,
   readChatInput,
   restoreAssistantParts,
+  savedChatOutcome,
 } from "@/libs/games/chat-delivery";
 import type { GameChatOptions } from "@/libs/games/chat-options";
 import { describeError } from "@/libs/observability";
@@ -56,6 +57,9 @@ export function useGameChat({
 }) {
   const [phase, setPhase] = useState<ChatPhase>("checking");
   const [allowOpeningTurn] = useState(!outOfCredits);
+  const [mayHaveActiveTurn] = useState(
+    () => savedChatOutcome(initialMessages) === undefined && pendingChatDeliveryId(initialMessages) !== undefined,
+  );
   const [replayBase, setReplayBase] = useState<UIMessage>();
   const delivery = useRef({
     confirmed: false,
@@ -68,6 +72,8 @@ export function useGameChat({
   const onPromptDelivered = useRef<(() => void) | undefined>(undefined);
   const stopping = useRef(false);
   const recovery = useRef<AbortController | null>(null);
+  const transport = useRef<TriggerChatTransport | undefined>(undefined);
+  const restoredSession = useRef<ChatSessionPersistedState | undefined>(undefined);
 
   const confirmDelivery = useCallback(() => {
     unsent.current = undefined;
@@ -76,42 +82,55 @@ export function useGameChat({
     delivered?.();
   }, []);
 
-  const transport = useTriggerChatTransport<typeof gameChat>({
-    task: "game-chat",
-    accessToken: ({ chatId }) => mintGameChatAccessToken(chatId),
-    startSession: ({ chatId }) => startGameChatSession({ chatId }),
-    fetch: (url, init, { endpoint }) => {
-      if (endpoint !== "in") return fetch(url, init);
+  const loadTransport = useCallback(async () => {
+    if (transport.current) return transport.current;
 
-      const partId = chatDeliveryId(readChatInput(init.body));
-      const headers = new Headers(init.headers);
-      if (partId) headers.set("X-Part-Id", partId);
-      return fetch(url, { ...init, headers, signal: AbortSignal.timeout(15_000) });
-    },
-    onEvent: (event: ChatTransportEvent) => {
-      switch (event.type) {
-        case "message-sent":
-          if (event.source === "stop") return;
-          confirmDelivery();
-          delivery.current.confirmed = true;
-          setPhase(delivery.current.waitingForWorker ? "waitingForWorker" : "queued");
-          break;
-        case "run-pending-version":
-          delivery.current.waitingForWorker = true;
-          if (delivery.current.confirmed && !stopping.current) setPhase("waitingForWorker");
-          break;
-        case "first-chunk":
-          if (!stopping.current) setPhase("generating");
-          break;
-        case "turn-completed":
-          delivery.current.completed = true;
-          break;
-        case "session-closed":
-          setPhase("sessionClosed");
-          break;
-      }
-    },
-  });
+    const { TriggerChatTransport } = await import("@trigger.dev/sdk/chat");
+    const session = restoredSession.current;
+    transport.current ??= new TriggerChatTransport({
+      task: "game-chat" satisfies typeof gameChat.id,
+      sessions: session && { [gameId]: session },
+      accessToken: ({ chatId }) => mintGameChatAccessToken(chatId),
+      startSession: ({ chatId }) => startGameChatSession({ chatId }),
+      fetch: (url, init, { endpoint }) => {
+        if (endpoint !== "in") return fetch(url, init);
+
+        const partId = chatDeliveryId(readChatInput(init.body));
+        const headers = new Headers(init.headers);
+        if (partId) headers.set("X-Part-Id", partId);
+        return fetch(url, { ...init, headers, signal: AbortSignal.timeout(15_000) });
+      },
+      onEvent(event) {
+        switch (event.type) {
+          case "message-sent":
+            if (event.source === "stop") return;
+            confirmDelivery();
+            delivery.current.confirmed = true;
+            setPhase(delivery.current.waitingForWorker ? "waitingForWorker" : "queued");
+            break;
+          case "run-pending-version":
+            delivery.current.waitingForWorker = true;
+            if (delivery.current.confirmed && !stopping.current) setPhase("waitingForWorker");
+            break;
+          case "first-chunk":
+            if (!stopping.current) setPhase("generating");
+            break;
+          case "turn-completed":
+            delivery.current.completed = true;
+            break;
+          case "session-closed":
+            setPhase("sessionClosed");
+            break;
+        }
+      },
+    });
+    restoredSession.current = undefined;
+    return transport.current;
+  }, [confirmDelivery, gameId]);
+
+  const preloadTransport = useCallback(() => {
+    void loadTransport().catch(() => {});
+  }, [loadTransport]);
 
   function observe(stream: ReadableStream<UIMessageChunk>) {
     const currentDelivery = delivery.current;
@@ -139,15 +158,17 @@ export function useGameChat({
       };
       setPhase("sending");
 
+      const readyTransport = await loadTransport();
+      abortSignal?.throwIfAborted();
       // AI SDK stops its local reader on unmount. Give Trigger only the
       // stream cancellation so leaving the page doesn't request a remote stop.
-      const stream = await transport.sendMessages({ ...options, abortSignal: undefined });
+      const stream = await readyTransport.sendMessages({ ...options, abortSignal: undefined });
       if (abortSignal?.aborted) await stream.cancel();
       return observe(stream);
     },
     reconnectToStream: async (options) => {
-      const stream = await transport.reconnectToStream(options);
-      return stream && observe(stream);
+      const stream = await transport.current?.reconnectToStream(options);
+      return stream ? observe(stream) : null;
     },
   };
 
@@ -207,7 +228,8 @@ export function useGameChat({
 
         const session = "session" in snapshot ? snapshot.session : undefined;
         onRestore(restoredMessages, snapshot.hasPreview);
-        if (session) transport.setSession(gameId, session);
+        if (!transport.current) restoredSession.current = session;
+        else if (session) transport.current.setSession(gameId, session);
 
         if (pending && pendingId && !snapshot.received && !session?.isStreaming) {
           const thread = applyChatInput(restoredMessages, pending);
@@ -226,32 +248,34 @@ export function useGameChat({
         setReplayBase(undefined);
 
         if (snapshot.phase === "start") {
-          if (mayStart) {
-            void sendMessage();
-          } else {
-            setPhase("idle");
-          }
-        } else {
+          if (mayStart) void sendMessage();
+          else setPhase("idle");
+          return;
+        }
+        if (!session?.isStreaming) {
           setPhase(snapshot.phase);
-          if (session?.isStreaming) {
-            const last = restoredMessages.at(-1);
-            setReplayBase(last?.role === "assistant" ? last : undefined);
-            delivery.current = {
-              confirmed: true,
-              waitingForWorker: snapshot.phase === "waitingForWorker",
-              lastChunkAt: 0,
-              agentFailed: false,
-              completed: false,
-            };
-            await resumeStream();
-            if (!signal.aborted && !delivery.current.completed && !delivery.current.agentFailed && !stopping.current) {
-              setPhase((current) =>
-                current === "queued" || current === "waitingForWorker" || current === "generating"
-                  ? "connectionLost"
-                  : current,
-              );
-            }
-          }
+          return;
+        }
+
+        await loadTransport();
+        if (signal.aborted) return;
+        const last = restoredMessages.at(-1);
+        setReplayBase(last?.role === "assistant" ? last : undefined);
+        delivery.current = {
+          confirmed: true,
+          waitingForWorker: snapshot.phase === "waitingForWorker",
+          lastChunkAt: 0,
+          agentFailed: false,
+          completed: false,
+        };
+        setPhase(snapshot.phase);
+        await resumeStream();
+        if (!signal.aborted && !delivery.current.completed && !delivery.current.agentFailed && !stopping.current) {
+          setPhase((current) =>
+            current === "queued" || current === "waitingForWorker" || current === "generating"
+              ? "connectionLost"
+              : current,
+          );
         }
       } catch (error) {
         if (signal.aborted) return;
@@ -259,15 +283,16 @@ export function useGameChat({
         setPhase(unsent.current ? "sendUnconfirmed" : "connectionLost");
       }
     },
-    [confirmDelivery, gameId, onRestore, resumeStream, sendMessage, setMessages, transport],
+    [confirmDelivery, gameId, loadTransport, onRestore, resumeStream, sendMessage, setMessages],
   );
 
   useEffect(() => {
     const controller = new AbortController();
     recovery.current = controller;
     void recover(controller.signal, allowOpeningTurn);
+    if (mayHaveActiveTurn) preloadTransport();
     return () => controller.abort();
-  }, [allowOpeningTurn, recover]);
+  }, [allowOpeningTurn, mayHaveActiveTurn, preloadTransport, recover]);
 
   const waitingForOutput = phase === "queued" || phase === "waitingForWorker" || phase === "generating";
   useEffect(() => {
@@ -303,7 +328,7 @@ export function useGameChat({
     let timer = window.setTimeout(checkStreamStatus, STREAM_STATUS_INTERVAL_MS);
     async function checkStreamStatus() {
       if (!stillWaiting()) return;
-      const inputSeq = transport.getSession(gameId)?.activeInputSeq;
+      const inputSeq = transport.current?.getSession(gameId)?.activeInputSeq;
       const { lastChunkAt } = currentDelivery;
       if (inputSeq !== undefined && performance.now() - (lastChunkAt || waitStartedAt) >= STREAM_STATUS_INTERVAL_MS) {
         try {
@@ -316,7 +341,7 @@ export function useGameChat({
             if (
               "failedInputSeq" in snapshot &&
               snapshot.failedInputSeq === inputSeq &&
-              transport.getSession(gameId)?.activeInputSeq === inputSeq &&
+              transport.current?.getSession(gameId)?.activeInputSeq === inputSeq &&
               currentDelivery.lastChunkAt === lastChunkAt &&
               stillWaiting()
             ) {
@@ -336,7 +361,7 @@ export function useGameChat({
       window.clearTimeout(silenceTimer);
       window.clearTimeout(timer);
     };
-  }, [gameId, stop, transport, waitingForOutput]);
+  }, [gameId, stop, waitingForOutput]);
 
   async function reconnect(resend = false) {
     const signal = recovery.current?.signal;
@@ -345,7 +370,7 @@ export function useGameChat({
     await stop();
     if (signal.aborted) return;
     // The Trigger reader can still be unwinding when the AI SDK finishes stopping.
-    transport.dispose();
+    transport.current?.dispose();
     await recover(signal, !outOfCredits, resend);
   }
 
@@ -353,7 +378,7 @@ export function useGameChat({
     if (stopping.current) return;
     stopping.current = true;
     setPhase("stopping");
-    const sent = await transport.stopGeneration(gameId);
+    const sent = await transport.current?.stopGeneration(gameId);
     if (sent) await stop();
     stopping.current = false;
     setPhase((current) => {
@@ -403,6 +428,7 @@ export function useGameChat({
 
   return {
     messages: restoreAssistantParts(messages, replayBase),
+    preloadTransport,
     submitMessage,
     answerQuestion,
     phase,

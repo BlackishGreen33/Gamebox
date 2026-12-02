@@ -1,52 +1,210 @@
 "use client";
 
-import { MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon, XIcon } from "lucide-react";
+import {
+  type ComponentProps,
+  type ReactElement,
+  type RefObject,
+  Suspense,
+  use,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 
+import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { Game } from "@/libs/db/schema";
 import { useI18n } from "@/libs/i18n/context";
 
+export const conversationSearchId = "conversation-search";
+const titleId = "conversation-search-title";
+type SearchProps = {
+  games: Promise<Pick<Game, "id" | "title">[]>;
+  onSelect: (id: string) => void;
+};
+
+function useSearchShortcut(toggle: () => void, enabled = true) {
+  const toggleSearch = useEffectEvent(toggle);
+
+  useEffect(() => {
+    if (!enabled) return;
+
+    function handleSearch(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.key.toLowerCase() !== "k") return;
+      if (!event.metaKey && !event.ctrlKey) return;
+      event.preventDefault();
+      toggleSearch();
+    }
+
+    document.addEventListener("keydown", handleSearch);
+    return () => document.removeEventListener("keydown", handleSearch);
+  }, [enabled]);
+}
+
 export function ConversationSearch({
   games,
-  open,
-  onOpenChange,
+  dialogRef,
   onSelect,
-}: {
-  games: Pick<Game, "id" | "title">[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSelect: (id: string) => void;
-}) {
+}: SearchProps & { dialogRef: RefObject<HTMLDialogElement | null> }) {
   const {
     messages: { close, sidebar },
   } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  useSearchShortcut(() => {
+    const dialog = dialogRef.current;
+    if (dialog?.open) dialog.close();
+    else dialog?.showModal();
+  });
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    setOpen(dialog.open);
+    const observer = new MutationObserver(() => setOpen(dialog.open));
+    observer.observe(dialog, { attributeFilter: ["open"] });
+    return () => observer.disconnect();
+  }, [dialogRef]);
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <dialog
+      id={conversationSearchId}
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      closedby="any"
+      className="fixed top-[min(24%,10rem)] mx-auto my-0 w-[calc(100%-2rem)] max-w-md rounded-xl bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10 backdrop:bg-black/10"
+      onClose={(event) => {
+        if (!event.currentTarget.open) setQuery("");
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !("closedBy" in HTMLDialogElement.prototype)) {
+          event.currentTarget.close();
+        }
+      }}
+    >
+      <div className="grid gap-2 p-2">
+        <h2 id={titleId} className="px-2 pt-3 pr-10 pb-1 font-heading text-base leading-none font-medium">
+          {sidebar.search}
+        </h2>
+        <form method="dialog" className="absolute top-2 right-2">
+          <Button
+            type="submit"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={close}
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          >
+            <XIcon aria-hidden />
+          </Button>
+        </form>
+        <SearchCommand
+          games={games}
+          open={open}
+          inputProps={{
+            autoFocus: true,
+            ref: (input) => {
+              input?.setAttribute("autofocus", "");
+            },
+            value: query,
+            onValueChange: setQuery,
+          }}
+          onSelect={(id) => {
+            dialogRef.current?.close();
+            onSelect(id);
+          }}
+        />
+      </div>
+    </dialog>
+  );
+}
+
+export function DrawerConversationSearch({
+  active,
+  games,
+  onSelect,
+  trigger,
+}: SearchProps & { active: boolean; trigger: ReactElement }) {
+  const {
+    messages: { close, sidebar },
+  } = useI18n();
+  const [open, setOpen] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  useSearchShortcut(() => setOpen((current) => !current), active);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={trigger} />
       <DialogContent
         closeLabel={close}
-        className="top-[min(24%,10rem)] translate-y-0 gap-2 p-2 motion-reduce:animate-none sm:max-w-md"
+        initialFocus={input}
+        className="top-[min(24%,10rem)] translate-y-0 gap-2 p-2 motion-reduce:animate-none [&>[data-slot=dialog-close]]:pointer-coarse:min-h-11 [&>[data-slot=dialog-close]]:pointer-coarse:min-w-11"
       >
         <DialogTitle className="px-2 pt-3 pr-10 pb-1">{sidebar.search}</DialogTitle>
-        <Command>
-          <CommandInput aria-label={sidebar.search} placeholder={sidebar.searchPlaceholder} />
-          <CommandList label={sidebar.recents}>
-            <CommandEmpty>{games.length ? sidebar.searchEmpty : sidebar.empty}</CommandEmpty>
-            {games.map(({ id, title }) => (
-              <CommandItem
-                key={id}
-                value={id}
-                keywords={[title]}
-                onSelect={() => onSelect(id)}
-                className="pointer-coarse:min-h-11"
-              >
-                <MessageSquareIcon aria-hidden />
-                <span className="truncate">{title}</span>
-              </CommandItem>
-            ))}
-          </CommandList>
-        </Command>
+        {open && (
+          <SearchCommand
+            games={games}
+            open
+            inputProps={{ ref: input }}
+            onSelect={(id) => {
+              setOpen(false);
+              onSelect(id);
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function SearchCommand({
+  games,
+  inputProps,
+  onSelect,
+  open,
+}: SearchProps & { inputProps: ComponentProps<typeof CommandInput>; open: boolean }) {
+  const {
+    messages: { sidebar },
+  } = useI18n();
+
+  return (
+    <Command vimBindings={false}>
+      <CommandInput aria-label={sidebar.search} placeholder={sidebar.searchPlaceholder} {...inputProps} />
+      <CommandList label={sidebar.recents}>
+        {open && (
+          <Suspense fallback={<Skeleton aria-busy="true" className="m-2 h-10 motion-reduce:animate-none" />}>
+            <SearchResults games={games} onSelect={onSelect} />
+          </Suspense>
+        )}
+      </CommandList>
+    </Command>
+  );
+}
+
+function SearchResults({ games, onSelect }: SearchProps) {
+  const {
+    messages: { sidebar },
+  } = useI18n();
+  const results = use(games);
+  return (
+    <>
+      <CommandEmpty>{results.length ? sidebar.searchEmpty : sidebar.empty}</CommandEmpty>
+      {results.map(({ id, title }) => (
+        <CommandItem
+          key={id}
+          value={id}
+          keywords={[title]}
+          onSelect={() => onSelect(id)}
+          className="pointer-coarse:min-h-11"
+        >
+          <MessageSquareIcon aria-hidden />
+          <span className="truncate">{title}</span>
+        </CommandItem>
+      ))}
+    </>
   );
 }

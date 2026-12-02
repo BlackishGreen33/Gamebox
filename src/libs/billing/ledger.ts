@@ -1,4 +1,5 @@
 import { eq, sql } from "drizzle-orm";
+import { cache } from "react";
 
 import { DOLLAR } from "@/libs/billing/format";
 import { getModelRates } from "@/libs/billing/pricing";
@@ -54,9 +55,9 @@ export async function getCreditBalance(orgId: string | null | undefined): Promis
   return FREE_CREDITS + BigInt(row?.total ?? 0);
 }
 
-export async function getMeteredCreditBalance(orgId: string | null | undefined): Promise<bigint | null> {
+export const getMeteredCreditBalance = cache(async (orgId: string | null | undefined): Promise<bigint | null> => {
   return getModelRates() ? getCreditBalance(orgId) : null;
-}
+});
 
 /**
  * Bills an organization for one step of a turn.

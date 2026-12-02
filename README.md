@@ -53,7 +53,7 @@
 | 运行环境        | Node.js 24.x、pnpm 12.6.0                                      |
 | Web             | Next.js 16 App Router、Turbopack、React Compiler、TypeScript   |
 | 界面            | Tailwind CSS v4、shadcn/ui                                     |
-| 预览 API 和请求 | Hono 路由、Zod 校验、Axios、TanStack Query                     |
+| 预览 API 和请求 | Hono 路由、Zod 校验、Fetch API、TanStack Query                 |
 | 客户端偏好      | Jotai、next-themes                                            |
 | Agent 和试玩    | Trigger.dev、AI SDK、兼容 OpenAI 的模型服务、Daytona、three.js |
 | 数据和身份      | Neon Postgres、Drizzle ORM、Clerk Organizations                |

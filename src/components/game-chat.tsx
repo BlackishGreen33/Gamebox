@@ -3,17 +3,16 @@
 import type { UIMessage } from "ai";
 import { atom, useAtom } from "jotai";
 import { Gamepad2Icon, GitForkIcon, MessageSquareIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
 import { HeaderGameMenu, MobileSidebarTrigger } from "@/components/app-sidebar";
+import { ChatPreview } from "@/components/chat-preview";
 import { ChatThread } from "@/components/chat-thread";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/ui/empty";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -21,31 +20,12 @@ import { gamePreviewRevision } from "@/libs/games/chat-delivery";
 import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
 
-const ChatPreview = dynamic(() => import("@/components/chat-preview").then((module) => module.ChatPreview), {
-  ssr: false,
-  loading: PreviewLoading,
-});
-
 const previewOpenPreference = atom(true);
 const chatPanelWidth = atom(40);
 const chatPanelId = "game-chat-panel";
 const previewPanelId = "game-preview-panel";
 const viewToggleClassName =
   "relative rounded-md text-muted-foreground transition-colors hover:bg-transparent aria-pressed:bg-transparent aria-pressed:text-foreground motion-safe:transition-[color,scale] motion-safe:active:scale-[0.97] pointer-coarse:min-h-11";
-
-function PreviewLoading() {
-  const { messages } = useI18n();
-
-  return (
-    <div
-      role="status"
-      className="flex h-full items-center justify-center gap-2 bg-muted/25 text-sm text-muted-foreground"
-    >
-      <Spinner aria-hidden />
-      {messages.preview.starting}
-    </div>
-  );
-}
 
 export function GameChat({
   gameId,
@@ -156,12 +136,12 @@ export function GameChat({
               view === "preview" && "translate-x-[calc(100%+0.25rem)]",
             )}
           />
-          <ToggleGroupItem value="chat" aria-controls={chatPanelId} className={viewToggleClassName}>
-            <MessageSquareIcon aria-hidden />
+          <ToggleGroupItem type="button" value="chat" aria-controls={chatPanelId} className={viewToggleClassName}>
+            <MessageSquareIcon aria-hidden data-icon="inline-start" />
             {preview.chatTab}
           </ToggleGroupItem>
-          <ToggleGroupItem value="preview" aria-controls={previewPanelId} className={viewToggleClassName}>
-            <Gamepad2Icon aria-hidden />
+          <ToggleGroupItem type="button" value="preview" aria-controls={previewPanelId} className={viewToggleClassName}>
+            <Gamepad2Icon aria-hidden data-icon="inline-start" />
             {preview.tab}
           </ToggleGroupItem>
         </ToggleGroup>

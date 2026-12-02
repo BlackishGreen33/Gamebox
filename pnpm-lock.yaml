@@ -217,9 +217,6 @@ importers:
       ai:
         specifier: ^7.0.183
         version: 7.0.183(zod@4.6.7)
-      axios:
-        specifier: ^1.21.1
-        version: 1.21.1(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1

@@ -21,7 +21,11 @@ test("language selection updates the page and survives reloads and auth navigati
   const sameOrigin = "http://localhost:3100/**";
   const requests: string[] = [];
   await page.route(sameOrigin, (route) => {
-    requests.push(route.request().method());
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    // Clerk loads the selected translation from a static script on demand.
+    if (request.resourceType() === "script" && pathname.startsWith("/_next/static/")) return route.continue();
+    requests.push(`${request.method()} ${pathname}`);
     return route.abort();
   });
   await page.keyboard.press("ArrowDown");

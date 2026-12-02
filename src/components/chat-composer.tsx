@@ -36,6 +36,7 @@ const feedbackMotion = "motion-safe:animate-in motion-safe:duration-150 motion-s
 export function ChatComposer({
   draftId,
   initialMode,
+  onFocus,
   onSubmit,
   onStop,
   streaming = false,
@@ -48,6 +49,7 @@ export function ChatComposer({
 }: {
   draftId: string;
   initialMode?: GameMode;
+  onFocus?: () => void;
   onSubmit: (
     value: string,
     mode: GameMode,
@@ -278,6 +280,7 @@ export function ChatComposer({
           ref={inputRef}
           name="prompt"
           value={draft.prompt}
+          onFocus={onFocus}
           onChange={(event) => {
             const value = event.target.value;
             setDraft((current) => ({ ...current, prompt: value }));

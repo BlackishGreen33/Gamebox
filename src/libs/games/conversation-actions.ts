@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 
@@ -55,9 +55,11 @@ export async function forkGame(input: ConversationReference, title: string) {
 }
 
 export async function getConversationShare(id: string) {
-  await authorizeGame(id, "getConversationShare", { id: games.id });
-  const [share] = await db.select({ id: gameShares.id }).from(gameShares).where(eq(gameShares.gameId, id));
-  return share?.id ?? null;
+  const share = db.select({ id: gameShares.id }).from(gameShares).where(eq(gameShares.gameId, id));
+  const { game } = await authorizeGame(id, "getConversationShare", {
+    shareId: sql<string | null>`(${share})`.as("share_id"),
+  });
+  return game.shareId;
 }
 
 export async function shareConversation(id: string) {

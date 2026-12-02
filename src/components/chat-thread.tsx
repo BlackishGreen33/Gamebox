@@ -14,15 +14,18 @@ import {
   LinkIcon,
   SquarePenIcon,
 } from "lucide-react";
-import Image from "next/image";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import type { AskPlayerOption } from "@/components/ask-player-form";
 import { ChatComposer } from "@/components/chat-composer";
-import { ChatMarkdown, CopyChatText, MessageAction } from "@/components/chat-markdown";
+import { ChatMarkdown } from "@/components/chat-markdown";
+import { CopyChatText, MessageAction } from "@/components/chat-message-actions";
 import { chatMessageBlocks, ToolActivity, ToolCallMarker } from "@/components/chat-tool-activity";
 import { copyConversationLink, ForkDialog } from "@/components/conversation-dialogs";
+import { GameboxLogo } from "@/components/gamebox-logo";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -44,29 +47,22 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "@/components/ui/message-scroller";
-import {
-  Questionnaire,
-  QuestionnaireActions,
-  QuestionnaireChoice,
-  QuestionnaireChoiceDescription,
-  QuestionnaireChoices,
-  QuestionnaireError,
-  QuestionnaireInput,
-  QuestionnaireItem,
-  QuestionnaireSubmit,
-  QuestionnaireTitle,
-} from "@/components/ui/questionnaire";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useGameChat } from "@/hooks/use-game-chat";
 import { uploadGameAsset } from "@/libs/games/actions";
-import { ASK_PLAYER, askPlayerAnswerSchema, MAX_CUSTOM_ANSWER_LENGTH } from "@/libs/games/chat-delivery";
+import { ASK_PLAYER } from "@/libs/games/chat-delivery";
 import { type GameMode, readGameChatOptions } from "@/libs/games/chat-options";
 import { messageText } from "@/libs/games/conversation";
 import { prepareConversationContext } from "@/libs/games/conversation-actions";
 import { conversationHref, type ConversationReference, messageAnchor } from "@/libs/games/conversation-reference";
 import { useI18n } from "@/libs/i18n/context";
+
+const AskPlayerForm = dynamic(() => import("@/components/ask-player-form"), {
+  loading: () => <Skeleton className="h-32 w-full motion-reduce:animate-none" />,
+});
 
 export function ChatThread({
   gameId,
@@ -94,13 +90,8 @@ export function ChatThread({
   >();
 
   const outOfCredits = credits !== null && credits <= 0n;
-  const { messages, submitMessage, answerQuestion, phase, busy, canStop, reconnect, stopGeneration } = useGameChat({
-    gameId,
-    initialMessages,
-    outOfCredits,
-    onRestore,
-    onTurnComplete,
-  });
+  const { messages, preloadTransport, submitMessage, answerQuestion, phase, busy, canStop, reconnect, stopGeneration } =
+    useGameChat({ gameId, initialMessages, outOfCredits, onRestore, onTurnComplete });
 
   const lastMessage = messages.at(-1);
   const pendingQuestion = Boolean(
@@ -212,7 +203,7 @@ export function ChatThread({
                     <Message align={message.role === "user" ? "end" : "start"}>
                       {message.role === "assistant" && (
                         <MessageAvatar className="size-7 self-start rounded-md bg-transparent">
-                          <Image src="/logo.svg" alt="Gamebox" width={28} height={28} className="size-7" />
+                          <GameboxLogo label="Gamebox" className="size-7" />
                         </MessageAvatar>
                       )}
                       <MessageContent>
@@ -396,6 +387,7 @@ export function ChatThread({
             readGameChatOptions(initialMessages.findLast(({ role }) => role === "user")?.metadata)?.gameboxMode
           }
           inputRef={inputRef}
+          onFocus={preloadTransport}
           onSubmit={handleSubmit}
           onStop={() => void stopGeneration()}
           streaming={canStop}
@@ -465,16 +457,6 @@ function MessageLinkScroll({ gameId }: { gameId: string }) {
 }
 
 /**
- * The name the question submits under.
- *
- * The primitive is built for a run of questions and reads answers off the form
- * by item name; a card holds exactly one, so one constant name covers it.
- */
-const ASK_ITEM = "answer";
-
-type AskPlayerOption = { id: string; label: string; description?: string };
-
-/**
  * The agent's question, waiting on an answer from the player.
  *
  * The tool has no `execute`, so the turn ends here with the call unresolved
@@ -495,8 +477,6 @@ function AskPlayerCard({
 }) {
   const { messages } = useI18n();
   const { chat } = messages;
-  const customInput = useRef<HTMLInputElement>(null);
-  const submitting = useRef(false);
   const asked = askPlayerInput(part.input);
 
   // Nothing to put to anyone until the whole question has arrived — the input
@@ -523,54 +503,7 @@ function AskPlayerCard({
       </Marker>
 
       {onAnswer && part.state === "input-available" ? (
-        <Questionnaire
-          shortcuts="letters"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (submitting.current) return;
-
-            const picked = new FormData(event.currentTarget).get(ASK_ITEM);
-            if (typeof picked !== "string") return;
-            const option =
-              customInput.current?.form === event.currentTarget
-                ? { id: "", label: picked.trim() }
-                : asked.options.find(({ id }) => id === picked);
-            if (!option || !askPlayerAnswerSchema.safeParse({ optionId: option.id, label: option.label }).success) {
-              return;
-            }
-
-            submitting.current = true;
-            try {
-              await onAnswer(option);
-            } finally {
-              submitting.current = false;
-            }
-          }}
-        >
-          <QuestionnaireItem name={ASK_ITEM} required>
-            <QuestionnaireTitle>{asked.question}</QuestionnaireTitle>
-            <QuestionnaireChoices>
-              {asked.options.map((option) => (
-                <QuestionnaireChoice key={option.id} value={option.id}>
-                  {option.label}
-                  {option.description && (
-                    <QuestionnaireChoiceDescription>{option.description}</QuestionnaireChoiceDescription>
-                  )}
-                </QuestionnaireChoice>
-              ))}
-              <QuestionnaireInput
-                ref={customInput}
-                aria-label={chat.customAnswer}
-                placeholder={chat.customAnswer}
-                maxLength={MAX_CUSTOM_ANSWER_LENGTH}
-              />
-            </QuestionnaireChoices>
-            <QuestionnaireError>{chat.chooseAnswer}</QuestionnaireError>
-          </QuestionnaireItem>
-          <QuestionnaireActions>
-            <QuestionnaireSubmit size="sm">{chat.submitAnswer}</QuestionnaireSubmit>
-          </QuestionnaireActions>
-        </Questionnaire>
+        <AskPlayerForm question={asked.question} options={asked.options} onAnswer={onAnswer} />
       ) : (
         // Settled: the options were a way to answer, and once answered they
         // are noise. What stays is what was asked and what was picked.
