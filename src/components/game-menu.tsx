@@ -56,11 +56,13 @@ import { useI18n } from "@/libs/i18n/context";
 export function GameMenu({
   game,
   projects,
+  side = "bottom",
   trigger,
   onOrganize,
 }: {
   game: SidebarGame;
   projects: SidebarProject[];
+  side?: "bottom" | "right";
   trigger?: React.ReactElement;
   onOrganize: (id: string, change: GameChange) => Promise<void>;
 }) {
@@ -89,7 +91,12 @@ export function GameMenu({
             <EllipsisIcon />
           </DropdownMenuTrigger>
         </ActionTooltip>
-        <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuContent
+          side={side}
+          align={side === "right" ? "start" : "end"}
+          sideOffset={side === "right" ? 16 : 4}
+          className="w-56"
+        >
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => setDialog("rename")}>
               <PencilLineIcon />

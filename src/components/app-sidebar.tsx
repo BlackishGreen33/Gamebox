@@ -310,6 +310,7 @@ function ConversationGroups({
   saveSidebarChange: (change: ProjectSidebarChange) => Promise<void>;
 }) {
   const { games, projects, changeGame } = useConversations();
+  const { isMobile } = useSidebar();
   const pathname = usePathname();
   const {
     messages: { conversations, sidebar },
@@ -350,6 +351,7 @@ function ConversationGroups({
               <GameMenu
                 game={game}
                 projects={sortedProjects}
+                side={isMobile ? "bottom" : "right"}
                 trigger={<SidebarMenuAction showOnHover />}
                 onOrganize={changeGame}
               />
