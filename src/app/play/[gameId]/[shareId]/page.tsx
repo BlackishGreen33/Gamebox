@@ -36,7 +36,7 @@ export default async function PublishedGame({ params }: PageProps<"/play/[gameId
         src={url}
         title={preview.title}
         referrerPolicy="no-referrer"
-        sandbox="allow-scripts allow-same-origin allow-pointer-lock"
+        sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms"
         allowFullScreen
         className="block size-full border-0"
       />
