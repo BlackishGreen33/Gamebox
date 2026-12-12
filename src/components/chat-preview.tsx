@@ -2,15 +2,18 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { CircleAlertIcon, Gamepad2Icon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { z } from "zod";
 
+import { PreviewVersionControls } from "@/components/preview-version-controls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
+import { toast } from "@/components/ui/toast";
 import { PreviewRequestError, useGamePreview } from "@/hooks/use-game-preview";
 import { MAX_GAME_TRIANGLES } from "@/libs/games/chat-options";
+import type { GameVersionAction } from "@/libs/games/version-contract";
 import { useI18n } from "@/libs/i18n/context";
 
 const HEALTH_POLL_MS = 1000;
@@ -57,18 +60,76 @@ export function ChatPreview({
 }) {
   const { locale, messages } = useI18n();
   const { preview } = messages;
-  const { data, error, isFetching, refetch } = useGamePreview(gameId, revision, visible);
+  const { data, error, isFetching, refetch, updateVersions } = useGamePreview(gameId, revision, visible);
   const [lastPreview, setLastPreview] = useState<typeof data>();
   if (data && data !== lastPreview) {
     setLastPreview(data);
   }
   const ready = data === undefined ? lastPreview : data;
+  const url = ready?.url;
+  const previewRevision = ready?.revision;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [reload, setReload] = useState(0);
   const frameKey = ready ? `${ready.key}:${reload}` : undefined;
   const [health, setHealth] = useState<{ key: string; status: FrameHealth }>();
   const [budget, setBudget] = useState<{ key: string; triangles: number }>();
   const measuredFrame = useRef<string>(undefined);
+  const confirmedFrame = useRef<string>(undefined);
+  const confirmRetry = useRef<{ key: string; after: number }>(undefined);
+  const updatingVersions = useRef(false);
+  const [versionAction, setVersionAction] = useState<GameVersionAction["action"]>();
+
+  async function runVersionAction(key: string, action: GameVersionAction) {
+    if (updatingVersions.current) return;
+    updatingVersions.current = true;
+    setVersionAction(action.action);
+    try {
+      await updateVersions(key, action);
+      if (action.action === "restore") {
+        await refetch();
+        toast.add({ title: preview.versionRestored, type: "success" });
+      }
+    } catch (cause) {
+      if (action.action === "confirm") {
+        if (cause instanceof PreviewRequestError && cause.status === 409) {
+          if (cause.message === "busy") {
+            confirmRetry.current = { key, after: Date.now() + 5_000 };
+          }
+        } else {
+          Sentry.captureException(cause, { tags: { "game.id": gameId } });
+        }
+        return;
+      }
+      if (cause instanceof PreviewRequestError && cause.status === 409) {
+        if (cause.message === "busy") return preview.versionBusy;
+        await refetch();
+        return preview.versionChanged;
+      }
+      return preview.versionFailed;
+    } finally {
+      updatingVersions.current = false;
+      setVersionAction(undefined);
+    }
+  }
+
+  const confirmRendered = useEffectEvent((key: string) => {
+    const versions = data?.versions;
+    const retry = confirmRetry.current;
+    if (
+      !data ||
+      !versions?.checkpointable ||
+      versions.canPublish ||
+      key !== frameKey ||
+      (confirmedFrame.current === key && (retry?.key !== data.key || Date.now() < retry.after)) ||
+      isFetching ||
+      updatingVersions.current
+    ) {
+      return;
+    }
+    confirmRetry.current = undefined;
+    confirmedFrame.current = key;
+    void runVersionAction(data.key, { action: "confirm", revision: versions.revision });
+  });
 
   useEffect(() => {
     if (!error) return;
@@ -83,9 +144,9 @@ export function ChatPreview({
 
   useEffect(() => {
     const frame = frameRef.current;
-    if (!visible || !ready || !frame || !frameKey) return;
+    if (!visible || !url || !frame || !frameKey) return;
 
-    const { origin, hostname } = new URL(ready.url);
+    const { origin, hostname } = new URL(url);
     const key = frameKey;
     const startedAt = performance.now();
     let responded = false;
@@ -98,7 +159,7 @@ export function ChatPreview({
       measuredFrame.current = key;
       Sentry.logger.info("Game preview startup", {
         "game.id": gameId,
-        "game.revision": ready.revision ?? "initial",
+        "game.revision": previewRevision ?? "initial",
         "preview.outcome": outcome,
         duration_ms: Math.round(performance.now() - startedAt),
       });
@@ -125,6 +186,9 @@ export function ChatPreview({
           setHealth({ key, status: startup === "welcome" ? "welcome" : "ready" });
           if (startup === "rendered") recordStartup("rendered");
         }
+        if (startup === "rendered" || (startup === undefined && triangles !== undefined)) {
+          confirmRendered(key);
+        }
         if (triangles !== undefined && triangles > peakTriangles) {
           peakTriangles = triangles;
           setBudget({ key, triangles });
@@ -140,7 +204,7 @@ export function ChatPreview({
       const redactPreview = (value: string) => value.replaceAll(hostname, "[preview]").replace(/[?#][^\s)'"]*/g, "");
       const attributes: Record<string, string | number | boolean> = {
         "game.id": gameId,
-        "game.revision": ready.revision ?? "initial",
+        "game.revision": previewRevision ?? "initial",
         "exception.message": redactPreview(frameError.message),
       };
 
@@ -169,7 +233,7 @@ export function ChatPreview({
     ping();
 
     return stopMonitoring;
-  }, [ready, gameId, frameKey, visible]);
+  }, [url, previewRevision, gameId, frameKey, visible]);
 
   const frameHealth = health?.key === frameKey ? health?.status : undefined;
   const httpStatus = error instanceof PreviewRequestError ? error.status : undefined;
@@ -196,71 +260,82 @@ export function ChatPreview({
   const canRetry = !loading && (error ? httpStatus !== 404 : waitingForFrame || frameHealth === "crashed");
 
   return (
-    <div className="relative h-full min-h-0 bg-muted/25">
-      {!ready && !status && (
-        <Empty className="h-full gap-2">
-          <EmptyMedia variant="icon">
-            <Gamepad2Icon aria-hidden />
-          </EmptyMedia>
-          <EmptyDescription>{preview.notReady}</EmptyDescription>
-        </Empty>
-      )}
-      {ready && (
-        <iframe
-          key={frameKey}
-          ref={frameRef}
-          src={ready.url}
-          title={preview.title}
-          referrerPolicy="no-referrer"
-          className="block h-full w-full border-0 bg-background"
+    <div className="flex h-full min-h-0 flex-col bg-muted/25">
+      {ready?.versions && (
+        <PreviewVersionControls
+          gameId={gameId}
+          versions={ready.versions}
+          pending={versionAction}
+          disabled={isFetching || !data}
+          onAction={(action) => runVersionAction(ready.key, action)}
         />
       )}
-      {status && (
-        <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-center">
-          <Alert
-            role={loading || showWelcome || overBudget ? "status" : "alert"}
-            className="pointer-events-auto w-fit max-w-sm"
-          >
-            {loading ? (
-              <Spinner aria-hidden role={undefined} />
-            ) : showWelcome ? (
+      <div className="relative min-h-0 flex-1">
+        {!ready && !status && (
+          <Empty className="h-full gap-2">
+            <EmptyMedia variant="icon">
               <Gamepad2Icon aria-hidden />
-            ) : (
-              <CircleAlertIcon aria-hidden />
-            )}
-            <AlertTitle>{status}</AlertTitle>
-            {confirmAccess && <AlertDescription>{preview.confirmAccess}</AlertDescription>}
-            {canRetry && (
-              <div className="col-start-2 mt-2 flex flex-wrap gap-2">
-                {confirmAccess && ready && (
+            </EmptyMedia>
+            <EmptyDescription>{preview.notReady}</EmptyDescription>
+          </Empty>
+        )}
+        {ready && (
+          <iframe
+            key={frameKey}
+            ref={frameRef}
+            src={ready.url}
+            title={preview.title}
+            referrerPolicy="no-referrer"
+            className="block h-full w-full border-0 bg-background"
+          />
+        )}
+        {status && (
+          <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-center">
+            <Alert
+              role={loading || showWelcome || overBudget ? "status" : "alert"}
+              className="pointer-events-auto w-fit max-w-sm"
+            >
+              {loading ? (
+                <Spinner aria-hidden role={undefined} />
+              ) : showWelcome ? (
+                <Gamepad2Icon aria-hidden />
+              ) : (
+                <CircleAlertIcon aria-hidden />
+              )}
+              <AlertTitle>{status}</AlertTitle>
+              {confirmAccess && <AlertDescription>{preview.confirmAccess}</AlertDescription>}
+              {canRetry && (
+                <div className="col-start-2 mt-2 flex flex-wrap gap-2">
+                  {confirmAccess && ready && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      nativeButton={false}
+                      render={<a href={ready.url} target="_blank" rel="noreferrer" />}
+                    >
+                      {preview.openInTab}
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
-                    nativeButton={false}
-                    render={<a href={ready.url} target="_blank" rel="noreferrer" />}
+                    onClick={() => {
+                      // Keep the existing confirmation when reloading a live link.
+                      if (waitingForFrame && data && Date.now() < data.refreshAt) {
+                        setReload((current) => current + 1);
+                      } else {
+                        void refetch();
+                      }
+                    }}
                   >
-                    {preview.openInTab}
+                    {messages.retry}
                   </Button>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    // Keep the existing confirmation when reloading a live link.
-                    if (waitingForFrame && data && Date.now() < data.refreshAt) {
-                      setReload((current) => current + 1);
-                    } else {
-                      void refetch();
-                    }
-                  }}
-                >
-                  {messages.retry}
-                </Button>
-              </div>
-            )}
-          </Alert>
-        </div>
-      )}
+                </div>
+              )}
+            </Alert>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

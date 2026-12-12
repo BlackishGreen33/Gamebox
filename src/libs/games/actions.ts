@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { gameWriteLease } from "@/libs/daytona/game-versions";
 import { deleteGameSandboxes, discardUnlinkedSandbox, getGameSandbox, seedGameSandbox } from "@/libs/daytona/utils";
 import { db, games } from "@/libs/db";
 import { GameAssetError, readGameAsset, saveGameAsset } from "@/libs/games/assets";
@@ -166,7 +167,13 @@ export async function uploadGameAsset(gameId: string, form: FormData) {
   try {
     const asset = await readGameAsset(file);
     const { sandbox } = await getGameSandbox(gameId);
-    await saveGameAsset(sandbox, asset);
+    const lease = gameWriteLease(sandbox);
+    if (!(await lease.claim())) return { error: "assetUploadFailed" } as const;
+    try {
+      await saveGameAsset(sandbox, asset);
+    } finally {
+      await lease.release();
+    }
     return { path: asset.path } as const;
   } catch (error) {
     if (error instanceof GameAssetError) return { error: error.reason } as const;

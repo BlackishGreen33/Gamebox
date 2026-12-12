@@ -194,6 +194,13 @@ export async function getGameSandbox(gameId: string): Promise<{ sandbox: Sandbox
   return { sandbox };
 }
 
+export async function getRunningSandbox(sandboxId: string) {
+  const sandbox = await getDaytona().get(sandboxId);
+  const wasStopped = sandbox.state !== "started";
+  if (wasStopped) await sandbox.start();
+  return { sandbox, wasStopped };
+}
+
 // The port shared by the game's static server and its preview link.
 export const PREVIEW_PORT = 3000;
 
@@ -210,16 +217,8 @@ const SERVER_LOG = "/tmp/game-server.log";
 const START_RETRIES = 10;
 
 /** Returns a signed preview URL once the game's static server is answering. */
-export async function getGamePreviewUrl(sandboxId: string): Promise<string> {
+export async function getGamePreviewUrl({ sandbox, wasStopped }: Awaited<ReturnType<typeof getRunningSandbox>>) {
   const startedAt = performance.now();
-  const sandbox = await getDaytona().get(sandboxId);
-
-  // Sandboxes stop themselves once idle, and a stopped one serves nothing.
-  const wasStopped = sandbox.state !== "started";
-
-  if (wasStopped) {
-    await sandbox.start();
-  }
 
   const [health, signed] = await Promise.allSettled([
     ensureGameServer(sandbox),
@@ -227,8 +226,8 @@ export async function getGamePreviewUrl(sandboxId: string): Promise<string> {
   ]);
   if (health.status === "rejected") throw health.reason;
 
-  logger.info(logger.fmt`Game server ready in sandbox ${sandboxId}`, {
-    "sandbox.id": sandboxId,
+  logger.info(logger.fmt`Game server ready in sandbox ${sandbox.id}`, {
+    "sandbox.id": sandbox.id,
     "sandbox.was_stopped": wasStopped,
     "server.reused": health.value,
     duration_ms: elapsed(startedAt),
@@ -243,14 +242,31 @@ export async function getGamePreviewUrl(sandboxId: string): Promise<string> {
 
 async function ensureGameServer(sandbox: Sandbox): Promise<boolean> {
   const check = "curl -fsS -o /dev/null --max-time 2";
-  const endpoint = `http://localhost:${PREVIEW_PORT}/`;
+  const endpoint = `http://localhost:${PREVIEW_PORT}/__gamebox_preview_health`;
   const { exitCode, result } = await sandbox.process.executeCommand(`
     if ${check} ${endpoint} 2>/dev/null; then
       printf 'reused'
       exit 0
     fi
 
-    nohup python3 -m http.server ${PREVIEW_PORT} --directory ${GAME_DIR} </dev/null > ${SERVER_LOG} 2>&1 &
+    # Older sandboxes ran the stdlib server with this exact command.
+    pkill -f '^python3 -m http.server ${PREVIEW_PORT} --directory ${GAME_DIR}$' || true
+    nohup python3 -c '
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+class Preview(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+    def send_head(self):
+        del self.headers["If-Modified-Since"]
+        if self.path == "/__gamebox_preview_health":
+            self.send_response(200)
+            self.end_headers()
+            return None
+        return super().send_head()
+ThreadingHTTPServer(("0.0.0.0", ${PREVIEW_PORT}), partial(Preview, directory="${GAME_DIR}")).serve_forever()
+' </dev/null >> ${SERVER_LOG} 2>&1 &
     sleep 0.1
     if ! ${check} --retry ${START_RETRIES} --retry-connrefused --retry-delay 1 ${endpoint}; then
       cat ${SERVER_LOG}

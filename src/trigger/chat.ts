@@ -3,6 +3,7 @@ import { stepCountIs } from "ai";
 
 import { chargeStep, hasCreditsToBuild, OUT_OF_CREDITS } from "@/libs/billing/ledger";
 import { getModelRates, priceStep } from "@/libs/billing/pricing";
+import type { gameWriteLease } from "@/libs/daytona/game-versions";
 import { recordChatOutcome } from "@/libs/games/chat-delivery";
 import { GAME_CHAT_QUEUE_TTL, readGameChatOptions } from "@/libs/games/chat-options";
 import { loadGameMessages, loadGameOrgId, saveGameMessages, saveGameTurn } from "@/libs/games/chat-store";
@@ -15,6 +16,7 @@ import { describeError, elapsed, logger } from "@/libs/observability";
 // many steps; the default of one would stop the turn dead after the first tool
 // call, before the model has said anything.
 const MAX_STEPS = 48;
+const gameLeases = new Map<string, ReturnType<typeof gameWriteLease>>();
 
 const modeInstructions = {
   auto: "Follow the player's latest request. Decide whether to answer directly, plan, or build.",
@@ -124,6 +126,11 @@ export const gameChat = chat.agent({
     // player can act on rather than something only a log would want.
     throw new Error(OUT_OF_CREDITS);
   },
+  onBeforeTurnComplete: async ({ chatId }) => {
+    const lease = gameLeases.get(chatId);
+    gameLeases.delete(chatId);
+    await lease?.release();
+  },
   onTurnComplete: async ({ chatId, uiMessages, chatAccessToken, lastEventId, finishReason, stopped }) => {
     const startedAt = performance.now();
     const outcome = stopped ? "stopped" : finishReason === "error" ? "turnFailed" : "idle";
@@ -168,7 +175,7 @@ export const gameChat = chat.agent({
   // Declared on the config and handed back to `streamText` below, rather than
   // only passed there: history re-converted at the top of a later turn needs
   // the same set to make sense of the tool calls already in it.
-  tools: ({ chatId }) => createGameTools(chatId),
+  tools: ({ chatId }) => createGameTools(chatId, (lease) => gameLeases.set(chatId, lease)),
   run: async ({ messages, tools, signal, chatId, streamText }) => {
     // A turn with nothing to answer. The history ends on the agent's own reply,
     // which means whatever opened this turn added no message to it — a thread

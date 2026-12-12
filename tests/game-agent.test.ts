@@ -9,7 +9,10 @@ import { getGameSandbox } from "@/libs/daytona/utils";
 import { loadGameMessages, saveGameMessages, saveGameTurn } from "@/libs/games/chat-store";
 import { gameChat } from "@/trigger/chat";
 
-const { provisionSandbox } = vi.hoisted(() => ({ provisionSandbox: vi.fn() }));
+const { provisionSandbox, executeCommand } = vi.hoisted(() => ({
+  provisionSandbox: vi.fn(),
+  executeCommand: vi.fn(async () => ({ exitCode: 0, result: '{"status":"ok"}' })),
+}));
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: 1, text: 1, reasoning: undefined },
@@ -32,6 +35,7 @@ vi.mock("@/libs/daytona/utils", () => ({
   createGameSandbox: provisionSandbox,
   getGameSandbox: vi.fn(async () => ({
     sandbox: {
+      process: { executeCommand },
       fs: {
         getFileDetails: () => ({ isDir: false, size: Buffer.byteLength(html) }),
         downloadFile: async () => {
@@ -245,6 +249,15 @@ it("keeps both edits to the preview when the model emits them in one step", asyn
     expect(turn.chunks.filter(({ type }) => type === "tool-output-available")).toHaveLength(2);
     expect(getGameSandbox).toHaveBeenCalledExactlyOnceWith(chat.chatId);
     expect(html).toBe('<title>Lantern Orbit</title>\n<script src="game.js"></script>');
+    expect(executeCommand).toHaveBeenCalledTimes(2);
+    expect(executeCommand).toHaveBeenNthCalledWith(1, expect.stringContaining("claim-write"), undefined, undefined, 40);
+    expect(executeCommand).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("release-write"),
+      undefined,
+      undefined,
+      40,
+    );
   } finally {
     await chat.close();
   }

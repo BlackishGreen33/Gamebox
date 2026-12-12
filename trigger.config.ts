@@ -72,7 +72,13 @@ export default defineConfig({
     extensions: [
       daytonaExternal,
       // The worker reads the game template and Skill from disk at runtime.
-      additionalFiles({ files: ["src/libs/games/runtime/**/*", "src/libs/games/skills/build-browser-game/*"] }),
+      additionalFiles({
+        files: [
+          "src/libs/games/runtime/**/*",
+          "src/libs/games/skills/build-browser-game/*",
+          "src/libs/daytona/game-versions.py",
+        ],
+      }),
       // Uploads source maps for the deployed bundle and injects the matching
       // release into it, so the stack traces Sentry shows for a failed run
       // point at this source rather than at minified worker output. Deploy-only

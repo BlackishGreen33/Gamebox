@@ -4,6 +4,7 @@ import type { FileInfo, Sandbox } from "@daytona/sdk/v0";
 import { tool } from "ai";
 import { z } from "zod";
 
+import { gameWriteLease } from "@/libs/daytona/game-versions";
 import { GAME_DIR, getGameSandbox } from "@/libs/daytona/utils";
 import { blenderAsset, buildBlenderAsset, inspectBlenderAsset, optimizeBlenderAsset } from "@/libs/games/blender";
 import { askPlayerAnswerSchema } from "@/libs/games/chat-delivery";
@@ -98,7 +99,7 @@ const askPlayer = tool({
  * went wrong and fixes it on the next step. Anything else (a sandbox that
  * won't start, a network error) throws and fails the turn.
  */
-export function createGameTools(gameId: string) {
+export function createGameTools(gameId: string, onLease: (lease: ReturnType<typeof gameWriteLease>) => void) {
   // One sandbox lookup per turn instead of one per call: `getGameSandbox`
   // costs a query and a Daytona round-trip, and a turn is many edits. Only a
   // resolved handle is kept — a failed lookup clears the cache so the next
@@ -107,7 +108,12 @@ export function createGameTools(gameId: string) {
 
   const sandbox = () => {
     pending ??= getGameSandbox(gameId)
-      .then(({ sandbox: gameSandbox }) => gameSandbox)
+      .then(async ({ sandbox: gameSandbox }) => {
+        const lease = gameWriteLease(gameSandbox, 1200);
+        if (!(await lease.claim())) throw new Error("The game is busy. Try again after its current change finishes.");
+        onLease(lease);
+        return gameSandbox;
+      })
       .catch((error: unknown) => {
         pending = undefined;
 

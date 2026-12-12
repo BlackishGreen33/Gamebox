@@ -2,7 +2,8 @@ import * as Sentry from "@sentry/nextjs";
 import { Hono } from "hono";
 import { handle } from "hono/vercel";
 
-import { getGamePreviewUrl } from "@/libs/daytona/utils";
+import { readGameVersions } from "@/libs/daytona/game-versions";
+import { getGamePreviewUrl, getRunningSandbox } from "@/libs/daytona/utils";
 import { games } from "@/libs/db";
 import { getGame } from "@/libs/games/queries";
 import { elapsed } from "@/libs/observability";
@@ -54,7 +55,15 @@ const preview = new Hono().get("/api/games/:id/preview", async (c) => {
     return c.json({ error: "Game has no sandbox yet" }, 409);
   }
 
-  const url = await getGamePreviewUrl(game.sandboxId);
+  const running = await getRunningSandbox(game.sandboxId);
+  const [link, versionState] = await Promise.allSettled([
+    getGamePreviewUrl(running),
+    readGameVersions(running.sandbox),
+  ]);
+  if (link.status === "rejected") throw link.reason;
+  if (versionState.status === "rejected") Sentry.captureException(versionState.reason);
+  const url = link.value;
+  const versions = versionState.status === "fulfilled" ? versionState.value : undefined;
 
   // The signed URL is a credential. The sandbox id is safe to log.
   Sentry.logger.info(Sentry.logger.fmt`Served preview url for game ${id}`, {
@@ -64,7 +73,10 @@ const preview = new Hono().get("/api/games/:id/preview", async (c) => {
     duration_ms: elapsed(startedAt),
   });
 
-  return c.json({ url });
+  if (!versions) return c.json({ url });
+  const previewUrl = new URL(url);
+  previewUrl.searchParams.set("revision", versions.revision);
+  return c.json({ url: previewUrl.href, versions });
 });
 
 preview.onError((error, c) => {

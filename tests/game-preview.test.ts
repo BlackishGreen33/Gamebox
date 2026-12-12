@@ -26,14 +26,32 @@ vi.mock("@sentry/nextjs", () => ({
 }));
 
 import { GET } from "@/app/api/games/[id]/preview/route";
+import { POST } from "@/app/api/games/[id]/versions/route";
 
 const gameId = "12345678-1234-4321-8234-123456789abc";
 const orgId = "org_gamebox_test";
 const sandboxId = "sandbox_gamebox_test";
 const url = "https://gamebox.test/preview?token=fixture";
+const versions = { revision: "a".repeat(64), canRestore: true, canPublish: false, shareId: null, checkpointable: true };
+
+function sandboxResult(command: string) {
+  if (command.startsWith("python3 - ")) return { exitCode: 0, result: JSON.stringify({ status: "ok", versions }) };
+  return { exitCode: 0, result: "reused" };
+}
 
 async function preview(id = gameId) {
   return GET(new Request(`http://localhost/api/games/${id}/preview`));
+}
+
+function restoreVersion(revision = versions.revision, origin = "same-origin") {
+  return POST(
+    new Request(`http://localhost/api/games/${gameId}/versions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Sec-Fetch-Site": origin },
+      body: JSON.stringify({ action: "restore", revision }),
+    }),
+    { params: Promise.resolve({ id: gameId }) },
+  );
 }
 
 beforeEach(() => {
@@ -42,7 +60,7 @@ beforeEach(() => {
   select.mockReturnValue({ from: () => ({ where, execute }) });
   execute.mockResolvedValue([{ sandboxId }]);
   getSandbox.mockResolvedValue({ id: sandboxId, state: "started", process: { executeCommand }, getSignedPreviewUrl });
-  executeCommand.mockResolvedValue({ exitCode: 0, result: "reused" });
+  executeCommand.mockImplementation(async (command: string) => sandboxResult(command));
   getSignedPreviewUrl.mockResolvedValue({ url });
 });
 
@@ -106,7 +124,7 @@ describe("GET /api/games/:id/preview", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    await expect(response.json()).resolves.toEqual({ url });
+    await expect(response.json()).resolves.toEqual({ url: `${url}&revision=${versions.revision}`, versions });
     expect(getSandbox).toHaveBeenCalledWith(sandboxId);
   });
 
@@ -117,8 +135,8 @@ describe("GET /api/games/:id/preview", () => {
     const response = await preview();
 
     expect(response.status).toBe(200);
-    expect(executeCommand).toHaveBeenCalledTimes(1);
-    expect(executeCommand.mock.calls[0][0]).toContain("python3 -m http.server");
+    expect(executeCommand).toHaveBeenCalledTimes(2);
+    expect(executeCommand.mock.calls[0][0]).toContain("ThreadingHTTPServer");
     expect(getSignedPreviewUrl).toHaveBeenCalledTimes(2);
     expect(getSignedPreviewUrl.mock.invocationCallOrder[1]).toBeGreaterThan(executeCommand.mock.invocationCallOrder[0]);
   });
@@ -132,5 +150,32 @@ describe("GET /api/games/:id/preview", () => {
     await expect(response.json()).resolves.toEqual({
       error: "Preview is unavailable",
     });
+  });
+});
+
+describe("POST /api/games/:id/versions", () => {
+  it("rejects cross-site requests and invalid revisions without contacting Daytona", async () => {
+    expect((await restoreVersion(versions.revision, "cross-site")).status).toBe(403);
+    expect((await restoreVersion("invalid")).status).toBe(400);
+    expect(getSandbox).not.toHaveBeenCalled();
+  });
+
+  it("requires the active organization to own the game before changing files", async () => {
+    execute.mockResolvedValueOnce([]);
+    expect((await restoreVersion()).status).toBe(404);
+    expect(getSandbox).not.toHaveBeenCalled();
+  });
+
+  it("reports a stale restore without retrying against a different revision", async () => {
+    executeCommand.mockResolvedValueOnce({ exitCode: 0, result: '{"status":"stale"}' });
+    const response = await restoreVersion();
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ error: "stale" });
+    expect(executeCommand).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(`restore ${versions.revision}`),
+      undefined,
+      undefined,
+      40,
+    );
   });
 });

@@ -1,8 +1,18 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 import { z } from "zod";
 
-const previewSchema = z.object({ url: z.url({ protocol: /^https$/ }) });
+import { type GameVersionAction, gameVersionsSchema } from "@/libs/games/version-contract";
+
+const previewSchema = z.object({ url: z.url({ protocol: /^https$/ }), versions: gameVersionsSchema.optional() });
 const previewErrorSchema = z.object({ error: z.string() });
+const versionsResponseSchema = z.object({ versions: gameVersionsSchema });
+
+type GamePreview = z.infer<typeof previewSchema> & {
+  revision: string | undefined;
+  key: string;
+  refreshAt: number;
+};
 
 export class PreviewRequestError extends Error {
   constructor(
@@ -14,10 +24,16 @@ export class PreviewRequestError extends Error {
 }
 
 export function useGamePreview(gameId: string, revision: string | undefined, enabled: boolean) {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const {
+    data,
+    error: queryError,
+    isFetching,
+    refetch,
+  } = useQuery({
     queryKey: ["game-preview", gameId, revision],
     enabled,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal }): Promise<GamePreview | null> => {
       const requestedAt = Date.now();
       const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
       try {
@@ -50,4 +66,36 @@ export function useGamePreview(gameId: string, revision: string | undefined, ena
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   });
+
+  const updateVersions = useCallback(
+    async (key: string, action: GameVersionAction) => {
+      const response = await fetch(`/api/games/${gameId}/versions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(action),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const body: unknown = await response.json().catch(() => undefined);
+      if (!response.ok) {
+        throw new PreviewRequestError(response.status, previewErrorSchema.safeParse(body).data?.error ?? "");
+      }
+
+      const { versions } = (
+        action.action === "revoke" ? versionsResponseSchema.partial() : versionsResponseSchema
+      ).parse(body);
+      if (action.action === "restore") return;
+
+      queryClient.setQueryData<GamePreview | null>(["game-preview", gameId, revision], (current) => {
+        if (current?.key !== key) return current;
+        if (versions) return { ...current, versions };
+        if (action.action === "revoke" && current.versions?.shareId === action.shareId) {
+          return { ...current, versions: { ...current.versions, shareId: null } };
+        }
+        return current;
+      });
+    },
+    [gameId, queryClient, revision],
+  );
+
+  return { data, error: queryError, isFetching, refetch, updateVersions };
 }

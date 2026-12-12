@@ -8,7 +8,9 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@daytona/sdk"],
   outputFileTracingIncludes: {
     "/": ["./src/libs/games/runtime/**/*"],
-    "/games/*": ["./src/libs/games/runtime/**/*"],
+    "/games/*": ["./src/libs/games/runtime/**/*", "./src/libs/daytona/game-versions.py"],
+    "/api/games/*/*": ["./src/libs/daytona/game-versions.py"],
+    "/play/*/*": ["./src/libs/daytona/*.py"],
   },
 };
 
