@@ -61,4 +61,4 @@ change actual game files. The first file operation prepares the game's environme
 After saving the files, reply in the player's language with two short bullets. Use equivalents of the labels below.
 
 - **Build.** Say what was built or changed.
-- **Try.** Give one action to try in the preview and what the player should see.
+- **Try.** Give one action to try in the preview and what the player should see. For playtest feedback, use the action the player reported. Say why the game is unchanged if the edit did not succeed. Let the player confirm the result by trying it again.

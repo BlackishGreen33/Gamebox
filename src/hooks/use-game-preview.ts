@@ -58,8 +58,8 @@ export function useGamePreview(gameId: string, revision: string | undefined, ena
         throw new Error("Preview is unavailable", { cause: error });
       }
     },
-    staleTime: 60_000,
-    gcTime: 2 * 60_000,
+    staleTime: Infinity,
+    gcTime: 0,
     networkMode: "always",
     retry: (failures, error) => failures === 0 && error instanceof PreviewRequestError && error.status >= 500,
     retryDelay: 150,

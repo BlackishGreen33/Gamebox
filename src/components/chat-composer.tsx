@@ -2,7 +2,16 @@
 
 import { useAtom } from "jotai";
 import { ArrowUpIcon, BoxIcon, LinkIcon, ListPlusIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
-import { type ClipboardEvent, type DragEvent, type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 
 import {
   Attachment,
@@ -18,7 +27,7 @@ import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
-import { emptyChatDraft, useChatDraft } from "@/hooks/use-chat-draft";
+import { appendDraftPrompt, emptyChatDraft, useChatDraft } from "@/hooks/use-chat-draft";
 import { useDefaultChatMode } from "@/hooks/use-chat-mode";
 import { type GameMode, gameModes, MAX_GAME_ASSET_BYTES } from "@/libs/games/chat-options";
 import { resolveConversationReference } from "@/libs/games/conversation-actions";
@@ -33,6 +42,8 @@ import { cn } from "@/utils/cn";
 
 const feedbackMotion = "motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-60";
 
+export type AppendPlaytestFeedback = (text: string) => boolean;
+
 export function ChatComposer({
   draftId,
   initialMode,
@@ -46,6 +57,9 @@ export function ChatComposer({
   placeholder,
   pendingLabel,
   inputRef,
+  feedbackRef,
+  feedbackDisabled,
+  onFeedbackAvailable,
 }: {
   draftId: string;
   initialMode?: GameMode;
@@ -66,6 +80,9 @@ export function ChatComposer({
   placeholder?: string;
   pendingLabel?: string;
   inputRef?: Ref<HTMLTextAreaElement>;
+  feedbackRef?: Ref<AppendPlaytestFeedback>;
+  feedbackDisabled?: boolean;
+  onFeedbackAvailable?: (available: boolean) => void;
 }) {
   const { messages } = useI18n();
   const { composer, chat, conversations } = messages;
@@ -91,6 +108,22 @@ export function ChatComposer({
   const canQueue = validDraft && followUp === "working" && !queued;
   const canStop = streaming && Boolean(onStop);
   const submitLabel = followUp === "working" ? chat.queueFollowUp : chat.send;
+
+  const canAppendFeedback = !locked && !checkingReference && !feedbackDisabled;
+  useEffect(() => onFeedbackAvailable?.(canAppendFeedback), [canAppendFeedback, onFeedbackAvailable]);
+  useImperativeHandle(
+    feedbackRef,
+    () => (text) => {
+      if (!canAppendFeedback || submittingRef.current) return false;
+      const heading = text.split("\n", 1)[0];
+      setDraft((current) => {
+        if (current.prompt.split("\n").includes(heading)) return current;
+        return { ...current, prompt: appendDraftPrompt(current.prompt, text) };
+      });
+      return true;
+    },
+    [canAppendFeedback, setDraft],
+  );
 
   async function submitDraft(submittedMode: GameMode) {
     if (!canSubmit || submittingRef.current) return;

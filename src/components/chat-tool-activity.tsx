@@ -1,12 +1,12 @@
 "use client";
 
 import { type DynamicToolUIPart, getToolName, isToolUIPart, type ToolUIPart, type UIMessage } from "ai";
-import { CheckIcon, ChevronRightIcon, CircleAlertIcon, WorkflowIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, CircleAlertIcon, CircleHelpIcon, WorkflowIcon } from "lucide-react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import { Spinner } from "@/components/ui/spinner";
-import { ASK_PLAYER, toolCallPath, toolResultStatus } from "@/libs/games/chat-delivery";
+import { ASK_PLAYER, fileMutationOutcome, toolCallPath, toolResultStatus } from "@/libs/games/chat-delivery";
 import { isReferenceContext } from "@/libs/games/conversation-reference";
 import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
@@ -34,7 +34,8 @@ function toolFailed(part: ToolPart) {
     toolCallStatus(part.state) === "failed" ||
     result === "failed" ||
     result === "needs_changes" ||
-    result === "unavailable"
+    result === "unavailable" ||
+    fileMutationOutcome(part)?.status === "not_modified"
   );
 }
 
@@ -82,8 +83,19 @@ export function ToolCallMarker({ part, active }: { part: ToolPart; active: boole
   const toolName = getToolName(part);
   const verbs = Object.entries(chat.tools).find(([name]) => name === toolName)?.[1] ?? chat.working;
   const target = toolCallPath(part.input);
+  const change = fileMutationOutcome(part);
   const failed = toolFailed(part);
   const running = status === "active" && active;
+  const label =
+    change?.status === "not_modified"
+      ? chat.toolNotModified
+      : change?.status === "unchanged"
+        ? chat.toolUnchanged
+        : change?.status === "unknown"
+          ? chat.toolResultUnknown
+          : status === "done" && !failed
+            ? verbs.done
+            : verbs.active;
 
   return (
     <div>
@@ -91,6 +103,8 @@ export function ToolCallMarker({ part, active }: { part: ToolPart; active: boole
         <MarkerIcon>
           {running ? (
             <Spinner aria-hidden="true" />
+          ) : change?.status === "unknown" ? (
+            <CircleHelpIcon />
           ) : status === "done" && !failed ? (
             <CheckIcon />
           ) : (
@@ -98,9 +112,10 @@ export function ToolCallMarker({ part, active }: { part: ToolPart; active: boole
           )}
         </MarkerIcon>
         <MarkerContent>
-          {status === "done" && !failed ? verbs.done : verbs.active}
+          {label}
           {target && <span className="ml-1 text-foreground">{target}</span>}
-          {failed && ` (${chat.toolFailed})`}
+          {change?.status === "not_modified" && change.reason && ` (${chat.toolRefusal[change.reason]})`}
+          {failed && change?.status !== "not_modified" && ` (${chat.toolFailed})`}
           {status === "active" && !running && ` (${chat.toolInterrupted})`}
         </MarkerContent>
       </Marker>

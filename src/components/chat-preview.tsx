@@ -1,7 +1,7 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import { CircleAlertIcon, Gamepad2Icon } from "lucide-react";
+import { CircleAlertIcon, Gamepad2Icon, MessageSquarePlusIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { z } from "zod";
 
@@ -23,18 +23,17 @@ const frameStatus = z.object({
   type: z.literal("game-status"),
   startup: z.enum(["waiting", "welcome", "rendered"]).optional(),
   peakTriangles: z.int().nonnegative().optional(),
-  error: z
-    .object({
-      message: z.string(),
-      source: z.string(),
-      line: z.number().nullable(),
-      column: z.number().nullable(),
-      stack: z.string(),
-    })
-    .nullable(),
+  error: z.object({}).nullable(),
 });
 
 type FrameHealth = "ready" | "welcome" | "connectionTimeout" | "renderTimeout" | "crashed";
+
+export type PreviewFrameState = {
+  health?: FrameHealth;
+  revision?: string;
+  fileRevision?: string;
+  current: boolean;
+};
 
 /**
  * The running game, embedded from its sandbox.
@@ -53,10 +52,18 @@ export function ChatPreview({
   gameId,
   revision,
   visible,
+  onFrameChange,
+  onVersionReplaced,
+  feedbackAvailable,
+  onFeedback,
 }: {
   gameId: string;
   revision: string | undefined;
   visible: boolean;
+  onFrameChange: (frame: PreviewFrameState) => void;
+  onVersionReplaced: () => void;
+  feedbackAvailable: boolean;
+  onFeedback: (text: string) => void;
 }) {
   const { locale, messages } = useI18n();
   const { preview } = messages;
@@ -80,12 +87,13 @@ export function ChatPreview({
   const [versionAction, setVersionAction] = useState<GameVersionAction["action"]>();
 
   async function runVersionAction(key: string, action: GameVersionAction) {
-    if (updatingVersions.current) return;
+    if (updatingVersions.current) return action.action === "confirm" ? undefined : preview.versionBusy;
     updatingVersions.current = true;
     setVersionAction(action.action);
     try {
       await updateVersions(key, action);
       if (action.action === "restore") {
+        onVersionReplaced();
         await refetch();
         toast.add({ title: preview.versionRestored, type: "success" });
       }
@@ -102,6 +110,7 @@ export function ChatPreview({
       }
       if (cause instanceof PreviewRequestError && cause.status === 409) {
         if (cause.message === "busy") return preview.versionBusy;
+        onVersionReplaced();
         await refetch();
         return preview.versionChanged;
       }
@@ -146,7 +155,7 @@ export function ChatPreview({
     const frame = frameRef.current;
     if (!visible || !url || !frame || !frameKey) return;
 
-    const { origin, hostname } = new URL(url);
+    const { origin } = new URL(url);
     const key = frameKey;
     const startedAt = performance.now();
     let responded = false;
@@ -200,24 +209,10 @@ export function ChatPreview({
       setHealth({ key, status: "crashed" });
       if (!startupResolved) recordStartup("crashed");
 
-      // A signed preview can carry credentials in the hostname and query.
-      const redactPreview = (value: string) => value.replaceAll(hostname, "[preview]").replace(/[?#][^\s)'"]*/g, "");
-      const attributes: Record<string, string | number | boolean> = {
+      Sentry.logger.error("Game preview crashed", {
         "game.id": gameId,
         "game.revision": previewRevision ?? "initial",
-        "exception.message": redactPreview(frameError.message),
-      };
-
-      if (frameError.stack) {
-        attributes["exception.stacktrace"] = redactPreview(frameError.stack);
-      }
-      if (frameError.source) {
-        attributes["code.file.path"] = redactPreview(frameError.source);
-      }
-      if (frameError.line !== null) attributes["code.line.number"] = frameError.line;
-      if (frameError.column !== null) attributes["code.column.number"] = frameError.column;
-
-      Sentry.logger.error("Game preview crashed", attributes);
+      });
     };
 
     const stopMonitoring = () => {
@@ -259,6 +254,35 @@ export function ChatPreview({
   const status = loading ? loadingMessage : error ? requestError : frameHealth && healthMessage[frameHealth];
   const canRetry = !loading && (error ? httpStatus !== 404 : waitingForFrame || frameHealth === "crashed");
 
+  const fileRevision = ready?.versions?.revision;
+  const frameMatchesRequest = Boolean(data && previewRevision === revision && !loading && !error);
+  useEffect(() => {
+    onFrameChange({ health: frameHealth, revision: previewRevision, fileRevision, current: frameMatchesRequest });
+  }, [frameMatchesRequest, fileRevision, frameHealth, onFrameChange, previewRevision]);
+
+  const canDescribeFrame = frameHealth === "ready" || frameHealth === "crashed";
+  const feedbackHint = !canDescribeFrame
+    ? preview.feedbackLoading
+    : !feedbackAvailable
+      ? preview.feedbackLocked
+      : undefined;
+
+  function reportPlaytest() {
+    if (!canDescribeFrame || !feedbackAvailable) return;
+    const version = fileRevision ?? preview.feedbackUnknownVersion;
+    onFeedback(
+      [
+        preview.feedbackHeader.replace("{version}", version),
+        frameHealth === "crashed" && preview.feedbackRuntimeError,
+        preview.feedbackSteps,
+        preview.feedbackExpected,
+        preview.feedbackActual,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-muted/25">
       {ready?.versions && (
@@ -269,6 +293,27 @@ export function ChatPreview({
           disabled={isFetching || !data}
           onAction={(action) => runVersionAction(ready.key, action)}
         />
+      )}
+      {ready && frameHealth !== "welcome" && (
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-border/70 bg-background px-2 py-1">
+          {feedbackHint && (
+            <span id="playtest-feedback-hint" className="text-xs text-muted-foreground">
+              {feedbackHint}
+            </span>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="pointer-coarse:min-h-11"
+            disabled={Boolean(feedbackHint)}
+            aria-describedby={feedbackHint ? "playtest-feedback-hint" : undefined}
+            onClick={reportPlaytest}
+          >
+            <MessageSquarePlusIcon aria-hidden />
+            {preview.feedback}
+          </Button>
+        </div>
       )}
       <div className="relative min-h-0 flex-1">
         {!ready && !status && (

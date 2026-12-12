@@ -307,7 +307,7 @@ it("keeps valid tool activity and questions in browser history without file cont
         toolCallId: "edit",
         state: "output-available",
         input: { path: "index.html", content: "New file contents" },
-        output: "Wrote index.html",
+        output: "Wrote index.html (1 lines).",
       },
       {
         type: "tool-create_blender_asset",
@@ -328,8 +328,8 @@ it("keeps valid tool activity and questions in browser history without file cont
   const compact = displayChatMessages([prompt, toolMessage, question]);
 
   expect(compact[1].parts).toMatchObject([
-    { toolCallId: "read", input: { path: "index.html" }, output: null },
-    { toolCallId: "edit", input: { path: "index.html" }, output: null },
+    { toolCallId: "read", input: { path: "index.html" }, output: { status: "read" } },
+    { toolCallId: "edit", input: { path: "index.html" }, output: { status: "changed" } },
     { toolCallId: "model", input: null, output: { status: "ready" } },
     { toolCallId: "failed-model", input: { path: "assets/model.glb" }, output: { status: "failed" } },
   ]);
@@ -339,4 +339,92 @@ it("keeps valid tool activity and questions in browser history without file cont
   expect(gamePreviewRevision([...compact, prompt])).toBe("model");
   expect(gamePreviewRevision([prompt, question])).toBeUndefined();
   await expect(validateUIMessages({ messages: JSON.parse(JSON.stringify(compact)) })).resolves.toHaveLength(3);
+});
+
+it("uses only confirmed legacy file edits to advance the preview", () => {
+  const legacy: UIMessage = {
+    role: "assistant",
+    id: "legacy",
+    parts: [
+      {
+        type: "tool-list_files",
+        toolCallId: "list",
+        state: "output-available",
+        input: null,
+        output: "index.html (24 bytes)",
+      },
+      {
+        type: "tool-replace_text",
+        toolCallId: "edited",
+        state: "output-available",
+        input: { path: "index.html" },
+        output: "Replaced 1 occurrence in index.html.",
+      },
+      {
+        type: "tool-replace_text",
+        toolCallId: "refused",
+        state: "output-available",
+        input: { path: "index.html" },
+        output: "That text isn't in index.html. Read the file.",
+      },
+      {
+        type: "tool-delete_file",
+        toolCallId: "unknown",
+        state: "output-available",
+        input: { path: "old.html" },
+        output: null,
+      },
+    ],
+  };
+  const summary = displayChatMessages([legacy]);
+  expect(gamePreviewRevision([legacy])).toBe("edited");
+  expect(gamePreviewRevision(summary)).toBe("edited");
+  expect(summary[0].parts.slice(1)).toMatchObject([
+    { output: { status: "changed" } },
+    { output: { status: "not_modified", reason: "missingText" } },
+    { output: { status: "unknown" } },
+  ]);
+});
+
+it("starts both channel reads for a short settled chat only after authorizing the game", async () => {
+  const snapshot = recordChatOutcome(
+    [prompt, { id: "a1", role: "assistant", parts: [{ type: "text", text: "Ready." }] }],
+    "idle",
+  );
+  const authorized = Promise.withResolvers<unknown>();
+  getGame.mockReturnValue(authorized.promise);
+  const records = channels([submission(0, prompt)], [boundary(5, 0, 0)]);
+  const output = Promise.withResolvers<Response>();
+  records.mockImplementationOnce(() => output.promise);
+  const restoring = restore();
+  expect(retrieveSession).not.toHaveBeenCalled();
+  expect(records).not.toHaveBeenCalled();
+  authorized.resolve({ messages: snapshot, chatLastEventId: "5", chatAccessToken: "test" });
+
+  await vi.waitFor(() => expect(records).toHaveBeenCalledTimes(2));
+  output.resolve(Response.json({ records: [boundary(5, 0, 0)] }));
+  await expect(restoring).resolves.toMatchObject({ phase: "idle", messages: snapshot });
+});
+
+it("checks again when output shows a newer input than the parallel read observed", async () => {
+  const prior = { id: "reply", role: "assistant", parts: [{ type: "text", text: "Ready." }] } satisfies UIMessage;
+  const next = { ...prompt, id: "next" };
+  saveGame(recordChatOutcome([prompt, prior], "idle"), "5");
+  const records = channels([submission(0, prompt), submission(2, next)], [boundary(5, 0, 0), boundary(9, 2, 2)]);
+  records.mockImplementationOnce(async () => Response.json({ records: [boundary(5, 0, 0), boundary(9, 2, 2)] }));
+  records.mockImplementationOnce(async () => Response.json({ records: [submission(0, prompt)] }));
+  await expect(restore()).resolves.toMatchObject({
+    phase: "queued",
+    session: { activeInputSeq: 2, isStreaming: true },
+  });
+  expect(records).toHaveBeenCalledTimes(3);
+  expect(records.mock.calls[2][0].searchParams.get("afterEventId")).toBe("0");
+});
+
+it("does not look up Trigger data for a game outside the active organization", async () => {
+  getGame.mockResolvedValue(undefined);
+  const records = channels([]);
+  await expect(restore()).resolves.toBeUndefined();
+  expect(records).not.toHaveBeenCalled();
+  expect(retrieveSession).not.toHaveBeenCalled();
 });

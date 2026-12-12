@@ -1,13 +1,20 @@
 import path from "node:path";
 
-import type { FileInfo, Sandbox } from "@daytona/sdk/v0";
-import { tool } from "ai";
+import { DaytonaNotFoundError, type FileInfo, type Sandbox } from "@daytona/sdk/v0";
+import { getToolName, isToolUIPart, type ModelMessage, tool, type UIMessage } from "ai";
 import { z } from "zod";
 
 import { gameWriteLease } from "@/libs/daytona/game-versions";
 import { GAME_DIR, getGameSandbox } from "@/libs/daytona/utils";
 import { blenderAsset, buildBlenderAsset, inspectBlenderAsset, optimizeBlenderAsset } from "@/libs/games/blender";
-import { askPlayerAnswerSchema } from "@/libs/games/chat-delivery";
+import {
+  askPlayerAnswerSchema,
+  fileMutationOutcome,
+  type FileMutationRefusal,
+  fileReadSucceeded,
+  isFileMutationTool,
+  toolCallPath,
+} from "@/libs/games/chat-delivery";
 import { gameAssetPath } from "@/libs/games/chat-options";
 import { describeError, elapsed, logger } from "@/libs/observability";
 
@@ -27,6 +34,10 @@ const MAX_FILE_BYTES = 128_000;
 // How deep `list_files` walks. Games are a handful of files next to
 // index.html, so this reaches every level one could plausibly have.
 const LIST_DEPTH = 5;
+
+function refused(reason: FileMutationRefusal, message: string) {
+  return { status: "not_modified" as const, reason, message };
+}
 
 /**
  * The question the agent puts to the player, answered in the UI.
@@ -173,12 +184,21 @@ export function createGameTools(gameId: string, onLease: (lease: ReturnType<type
       execute: ({ path: filePath, content }) =>
         expected("write_file", gameId, filePath, async () => {
           const target = resolveGamePath(filePath);
+          const bytes = Buffer.from(content, "utf8");
 
-          if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) {
-            return `That content is over the ${MAX_FILE_BYTES} byte write limit. Split the file into smaller modules.`;
+          if (bytes.length > MAX_FILE_BYTES) {
+            return refused(
+              "tooLarge",
+              `That content is over the ${MAX_FILE_BYTES} byte write limit. Split the file into smaller modules.`,
+            );
           }
 
           const box = await sandbox();
+          const info = await statFile(box, target);
+          if (info?.isDir) return refused("directory", `${relative(target)} is a directory. Name a file inside it.`);
+          if (info?.size === bytes.length && bytes.equals(await box.fs.downloadFile(target))) {
+            return { status: "unchanged" as const, message: `${relative(target)} already has that content.` };
+          }
           const directory = path.posix.dirname(target);
 
           // `uploadFile` won't create the parent, and `createFolder` fails on
@@ -188,9 +208,13 @@ export function createGameTools(gameId: string, onLease: (lease: ReturnType<type
             await box.process.executeCommand(`mkdir -p '${directory}'`);
           }
 
-          await box.fs.uploadFile(Buffer.from(content, "utf8"), target);
+          await box.fs.uploadFile(bytes, target);
 
-          return `Wrote ${relative(target)} (${lineCount(content)} lines).`;
+          return {
+            status: "changed" as const,
+            path: relative(target),
+            message: `Wrote ${relative(target)} (${lineCount(content)} lines).`,
+          };
         }),
     }),
 
@@ -215,18 +239,21 @@ export function createGameTools(gameId: string, onLease: (lease: ReturnType<type
           const target = resolveGamePath(filePath);
 
           if (find === "") {
-            return "find cannot be empty — pass the exact text to replace.";
+            return refused("emptySearch", "find cannot be empty. Pass the exact text to replace.");
           }
 
           const box = await sandbox();
           const info = await statFile(box, target);
 
           if (!info || info.isDir) {
-            return `No file at ${relative(target)}.`;
+            return refused("missingFile", `No file at ${relative(target)}.`);
           }
 
           if (info.size > MAX_FILE_BYTES) {
-            return `${relative(target)} is ${info.size} bytes, over the ${MAX_FILE_BYTES} byte limit. Split it into smaller modules.`;
+            return refused(
+              "tooLarge",
+              `${relative(target)} is ${info.size} bytes, over the ${MAX_FILE_BYTES} byte limit. Split it into smaller modules.`,
+            );
           }
 
           const content = (await box.fs.downloadFile(target)).toString("utf8");
@@ -237,18 +264,38 @@ export function createGameTools(gameId: string, onLease: (lease: ReturnType<type
           const occurrences = parts.length - 1;
 
           if (occurrences === 0) {
-            return `That text isn't in ${relative(target)}. Read the file and copy the snippet exactly, including indentation.`;
+            return refused(
+              "missingText",
+              `That text isn't in ${relative(target)}. Read the file and copy the snippet exactly, including indentation.`,
+            );
           }
 
           if (occurrences > 1 && !replaceAll) {
-            return `That text appears ${occurrences} times in ${relative(target)}. Include the surrounding lines to pick one out, or set replace_all to change them all.`;
+            return refused(
+              "ambiguousText",
+              `That text appears ${occurrences} times in ${relative(target)}. Include the surrounding lines to pick one out, or set replace_all to change them all.`,
+            );
           }
 
           const updated = replaceAll ? parts.join(replace) : content.replace(find, () => replace);
 
-          await box.fs.uploadFile(Buffer.from(updated, "utf8"), target);
+          if (updated === content) {
+            return { status: "unchanged" as const, message: `${relative(target)} already has that content.` };
+          }
+          const bytes = Buffer.from(updated, "utf8");
+          if (bytes.length > MAX_FILE_BYTES) {
+            return refused(
+              "tooLarge",
+              `The result is over the ${MAX_FILE_BYTES} byte write limit. Split the file into smaller modules.`,
+            );
+          }
+          await box.fs.uploadFile(bytes, target);
 
-          return `Replaced ${occurrences === 1 ? "1 occurrence" : `${occurrences} occurrences`} in ${relative(target)}.`;
+          return {
+            status: "changed" as const,
+            path: relative(target),
+            message: `Replaced ${occurrences === 1 ? "1 occurrence" : `${occurrences} occurrences`} in ${relative(target)}.`,
+          };
         }),
     }),
 
@@ -302,14 +349,19 @@ export function createGameTools(gameId: string, onLease: (lease: ReturnType<type
           const info = await statFile(box, target);
 
           if (!info) {
-            return `No file at ${relative(target)}.`;
+            return refused("missingFile", `No file at ${relative(target)}.`);
           }
 
           // A directory needs `recursive` or the delete fails; the path is
           // already known to be inside the game directory.
           await box.fs.deleteFile(target, info.isDir);
 
-          return info.isDir ? `Deleted ${relative(target)} and everything in it.` : `Deleted ${relative(target)}.`;
+          return {
+            status: "changed" as const,
+            path: relative(target),
+            recursive: info.isDir,
+            message: info.isDir ? `Deleted ${relative(target)} and everything in it.` : `Deleted ${relative(target)}.`,
+          };
         }),
     }),
 
@@ -363,12 +415,7 @@ class ToolInputError extends Error {}
  * descriptions are not landing. A thrown call is an `error` and takes the turn
  * down with it.
  */
-async function expected(
-  toolName: string,
-  gameId: string,
-  target: string | undefined,
-  run: () => Promise<string>,
-): Promise<string> {
+async function expected<T>(toolName: string, gameId: string, target: string | undefined, run: () => Promise<T>) {
   const startedAt = performance.now();
 
   // `gen_ai.tool.name` and the game id go on every one of these, so a single
@@ -404,7 +451,7 @@ async function expected(
         duration_ms: elapsed(startedAt),
       });
 
-      return error.message;
+      return isFileMutationTool(toolName) ? refused("invalidPath", error.message) : error.message;
     }
 
     logger.error(logger.fmt`Agent's call to ${toolName} failed`, {
@@ -453,27 +500,85 @@ function resolveGamePath(input: string, { allowRoot = false }: { allowRoot?: boo
   return resolved;
 }
 
-/** A path as the agent wrote it — relative to the game directory. */
+/** A normalized path relative to the game directory. */
 function relative(fullPath: string): string {
   return path.posix.relative(GAME_DIR, fullPath) || ".";
 }
 
-/**
- * A path's metadata, or `null` if nothing is there.
- *
- * The toolbox has no "does this exist" call and answers a missing path with an
- * error, so a throw is how absence arrives. Every caller follows this with a
- * read, write or delete of the same path, which surfaces a genuine failure
- * (permissions, a dead sandbox) a moment later anyway.
- */
+/** A path's metadata, or `null` when Daytona reports the path missing. */
 async function statFile(sandbox: Sandbox, fullPath: string): Promise<FileInfo | null> {
   try {
     return await sandbox.fs.getFileDetails(fullPath);
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof DaytonaNotFoundError) return null;
+    throw error;
   }
 }
 
 function lineCount(content: string): number {
   return content === "" ? 0 : content.split("\n").length;
+}
+
+/** Keep the call/result pair in the prompt when a later tool made its file contents stale. */
+export function compactFileReads(messages: ModelMessage[], history: UIMessage[]) {
+  const changed = new Set<string>();
+  const deletedDirectories = new Set<string>();
+  const staleReads = new Map<string, string>();
+
+  for (const { parts } of history.toReversed()) {
+    for (const part of parts.toReversed()) {
+      if (!isToolUIPart(part) || part.state !== "output-available") continue;
+      const input = toolCallPath(part.input);
+      if (!input) continue;
+      let file: string;
+      try {
+        file = relative(resolveGamePath(input));
+      } catch (error) {
+        if (error instanceof ToolInputError) continue;
+        throw error;
+      }
+
+      const name = getToolName(part);
+      if (fileMutationOutcome(part)?.status === "changed") {
+        changed.add(file);
+        if (
+          name === "delete_file" &&
+          part.output &&
+          typeof part.output === "object" &&
+          "recursive" in part.output &&
+          part.output.recursive === true
+        ) {
+          deletedDirectories.add(file);
+        }
+      } else if (
+        name === "read_file" &&
+        fileReadSucceeded(part) &&
+        (changed.has(file) || [...deletedDirectories].some((dir) => file.startsWith(`${dir}/`)))
+      ) {
+        staleReads.set(part.toolCallId, file);
+      }
+    }
+  }
+  if (!staleReads.size) return messages;
+
+  return messages.map((message) =>
+    message.role === "tool"
+      ? {
+          ...message,
+          content: message.content.map((part) => {
+            if (part.type !== "tool-result" || part.toolName !== "read_file") return part;
+            const file = staleReads.get(part.toolCallId);
+            return file
+              ? {
+                  ...part,
+                  output: {
+                    type: "text" as const,
+                    value: `${file} changed after this read. Use read_file for current contents.`,
+                  },
+                }
+              : part;
+          }),
+        }
+      : message,
+  );
 }

@@ -17,13 +17,13 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { Game } from "@/libs/db/schema";
+import type { SidebarGame, SidebarProject } from "@/libs/games/queries";
 import { useI18n } from "@/libs/i18n/context";
 
 export const conversationSearchId = "conversation-search";
 const titleId = "conversation-search-title";
 type SearchProps = {
-  games: Promise<Pick<Game, "id" | "title">[]>;
+  data: Promise<{ games: SidebarGame[]; projects: SidebarProject[] }>;
   onSelect: (id: string) => void;
 };
 
@@ -46,7 +46,7 @@ function useSearchShortcut(toggle: () => void, enabled = true) {
 }
 
 export function ConversationSearch({
-  games,
+  data,
   dialogRef,
   onSelect,
 }: SearchProps & { dialogRef: RefObject<HTMLDialogElement | null> }) {
@@ -103,7 +103,7 @@ export function ConversationSearch({
           </Button>
         </form>
         <SearchCommand
-          games={games}
+          data={data}
           open={open}
           inputProps={{
             autoFocus: true,
@@ -125,7 +125,7 @@ export function ConversationSearch({
 
 export function DrawerConversationSearch({
   active,
-  games,
+  data,
   onSelect,
   trigger,
 }: SearchProps & { active: boolean; trigger: ReactElement }) {
@@ -147,7 +147,7 @@ export function DrawerConversationSearch({
         <DialogTitle className="px-2 pt-3 pr-10 pb-1">{sidebar.search}</DialogTitle>
         {open && (
           <SearchCommand
-            games={games}
+            data={data}
             open
             inputProps={{ ref: input }}
             onSelect={(id) => {
@@ -162,7 +162,7 @@ export function DrawerConversationSearch({
 }
 
 function SearchCommand({
-  games,
+  data,
   inputProps,
   onSelect,
   open,
@@ -177,7 +177,7 @@ function SearchCommand({
       <CommandList label={sidebar.recents}>
         {open && (
           <Suspense fallback={<Skeleton aria-busy="true" className="m-2 h-10 motion-reduce:animate-none" />}>
-            <SearchResults games={games} onSelect={onSelect} />
+            <SearchResults data={data} onSelect={onSelect} />
           </Suspense>
         )}
       </CommandList>
@@ -185,26 +185,36 @@ function SearchCommand({
   );
 }
 
-function SearchResults({ games, onSelect }: SearchProps) {
+function SearchResults({ data, onSelect }: SearchProps) {
   const {
-    messages: { sidebar },
+    messages: { conversations, sidebar },
   } = useI18n();
-  const results = use(games);
+  const { games, projects } = use(data);
+  const titles = new Map(projects.map(({ id, title }) => [id, title]));
   return (
     <>
-      <CommandEmpty>{results.length ? sidebar.searchEmpty : sidebar.empty}</CommandEmpty>
-      {results.map(({ id, title }) => (
-        <CommandItem
-          key={id}
-          value={id}
-          keywords={[title]}
-          onSelect={() => onSelect(id)}
-          className="pointer-coarse:min-h-11"
-        >
-          <MessageSquareIcon aria-hidden />
-          <span className="truncate">{title}</span>
-        </CommandItem>
-      ))}
+      <CommandEmpty>{games.length ? sidebar.searchEmpty : sidebar.empty}</CommandEmpty>
+      {games.map(({ id, title, projectId, archived }) => {
+        const project = (projectId && titles.get(projectId)) || conversations.noProject;
+        return (
+          <CommandItem
+            key={id}
+            value={id}
+            keywords={[title, project, ...(archived ? [conversations.archived] : [])]}
+            onSelect={() => onSelect(id)}
+            className="items-start pointer-coarse:min-h-11"
+          >
+            <MessageSquareIcon aria-hidden className="mt-0.5 shrink-0" />
+            <span className="min-w-0 wrap-anywhere">
+              <span className="block">{title}</span>
+              <span className="block text-xs text-muted-foreground">
+                {project}
+                {archived && ` · ${conversations.archived}`}
+              </span>
+            </span>
+          </CommandItem>
+        );
+      })}
     </>
   );
 }

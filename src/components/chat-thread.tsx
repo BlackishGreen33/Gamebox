@@ -10,6 +10,7 @@ import {
   Clock3Icon,
   DownloadIcon,
   EllipsisIcon,
+  Gamepad2Icon,
   GitForkIcon,
   LinkIcon,
   SquarePenIcon,
@@ -17,10 +18,10 @@ import {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type Ref, type RefObject, useEffect, useState, useSyncExternalStore } from "react";
 
 import type { AskPlayerOption } from "@/components/ask-player-form";
-import { ChatComposer } from "@/components/chat-composer";
+import { type AppendPlaytestFeedback, ChatComposer } from "@/components/chat-composer";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { CopyChatText, MessageAction } from "@/components/chat-message-actions";
 import { chatMessageBlocks, ToolActivity, ToolCallMarker } from "@/components/chat-tool-activity";
@@ -50,7 +51,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
-import { useChatDraft } from "@/hooks/use-chat-draft";
+import { appendDraftPrompt, useChatDraft } from "@/hooks/use-chat-draft";
 import { useGameChat } from "@/hooks/use-game-chat";
 import { uploadGameAsset } from "@/libs/games/actions";
 import { ASK_PLAYER } from "@/libs/games/chat-delivery";
@@ -71,6 +72,10 @@ export function ChatThread({
   initialMessages,
   onRestore,
   onTurnComplete,
+  playtest,
+  inputRef,
+  feedbackRef,
+  onFeedbackAvailable,
 }: {
   gameId: string;
   title: string;
@@ -78,13 +83,16 @@ export function ChatThread({
   initialMessages: UIMessage[];
   onRestore: (messages: UIMessage[], hasPreview: boolean) => void;
   onTurnComplete: (messages: UIMessage[]) => void;
+  playtest?: { messageId: string; label: string; open: () => void };
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  feedbackRef: Ref<AppendPlaytestFeedback>;
+  onFeedbackAvailable: (available: boolean) => void;
 }) {
   const { locale, messages: copy } = useI18n();
   const { chat, conversations } = copy;
   const setDraft = useSetAtom(useChatDraft(gameId));
   const [forkAt, setForkAt] = useState<string>();
   const [referenceError, setReferenceError] = useState(false);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [assetError, setAssetError] = useState<
     "invalidAsset" | "assetTooLarge" | "assetTooComplex" | "assetUploadFailed"
   >();
@@ -266,6 +274,22 @@ export function ChatThread({
                             })}
                           </BubbleContent>
                         </Bubble>
+                        {message.role === "assistant" &&
+                          playtest?.messageId === message.id &&
+                          message === lastMessage &&
+                          !busy &&
+                          !pendingQuestion && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="ml-2 self-start pointer-coarse:min-h-11"
+                              onClick={playtest.open}
+                            >
+                              <Gamepad2Icon aria-hidden />
+                              {playtest.label}
+                            </Button>
+                          )}
                         {showActions && (
                           <MessageFooter className="gap-1 px-0 group-focus-within/message:opacity-100 group-has-aria-expanded/message:opacity-100 motion-safe:transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover/message:opacity-100">
                             {showLocalTime && options?.gameboxSentAt && (
@@ -281,10 +305,7 @@ export function ChatThread({
                                 onClick={() => {
                                   setDraft((current) => ({
                                     ...current,
-                                    prompt:
-                                      current.prompt.trim() && current.prompt !== text
-                                        ? `${current.prompt.trimEnd()}\n\n${text}`
-                                        : text,
+                                    prompt: appendDraftPrompt(current.prompt, text),
                                   }));
                                   inputRef.current?.focus();
                                 }}
@@ -387,6 +408,9 @@ export function ChatThread({
             readGameChatOptions(initialMessages.findLast(({ role }) => role === "user")?.metadata)?.gameboxMode
           }
           inputRef={inputRef}
+          feedbackRef={feedbackRef}
+          onFeedbackAvailable={onFeedbackAvailable}
+          feedbackDisabled={needsReconnect || (busy && !inBackground)}
           onFocus={preloadTransport}
           onSubmit={handleSubmit}
           onStop={() => void stopGeneration()}

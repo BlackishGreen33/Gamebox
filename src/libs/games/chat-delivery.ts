@@ -31,6 +31,77 @@ export function toolResultStatus(part: ToolUIPart | DynamicToolUIPart) {
     : undefined;
 }
 
+const fileMutationTools = ["write_file", "replace_text", "delete_file"] as const;
+type FileMutationTool = (typeof fileMutationTools)[number];
+const refusalReasons = [
+  "invalidPath",
+  "tooLarge",
+  "missingFile",
+  "missingText",
+  "ambiguousText",
+  "emptySearch",
+  "directory",
+] as const;
+export type FileMutationRefusal = (typeof refusalReasons)[number];
+export type FileMutationOutcome =
+  { status: "changed" | "unchanged" | "unknown" } | { status: "not_modified"; reason?: FileMutationRefusal };
+
+export function isFileMutationTool(name: string): name is FileMutationTool {
+  return fileMutationTools.some((tool) => tool === name);
+}
+
+// Only the compatibility path knows about the old Worker's English results.
+const legacySuccess: Record<FileMutationTool, RegExp> = {
+  write_file: /^Wrote [\w./-]+ \(\d+ lines\)\.$/,
+  replace_text: /^Replaced \d+ occurrences? in [\w./-]+\.$/,
+  delete_file: /^Deleted [\w./-]+(?: and everything in it)?\.$/,
+};
+
+export function fileMutationOutcome(part: ToolUIPart | DynamicToolUIPart): FileMutationOutcome | undefined {
+  const name = getToolName(part);
+  if (!isFileMutationTool(name) || part.state !== "output-available") return;
+  const { output } = part;
+  if (typeof output === "string") {
+    if (legacySuccess[name].test(output)) return { status: "changed" };
+    if (output.startsWith("That text isn't in ")) return { status: "not_modified", reason: "missingText" };
+    if (output.startsWith("That text appears ")) return { status: "not_modified", reason: "ambiguousText" };
+    if (output.startsWith("No file at ")) return { status: "not_modified", reason: "missingFile" };
+    if (output.startsWith("find cannot be empty")) return { status: "not_modified", reason: "emptySearch" };
+    if (/byte (?:write )?limit/.test(output)) return { status: "not_modified", reason: "tooLarge" };
+    if (/path cannot be empty|isn't a usable path|outside the game directory|game directory itself/.test(output)) {
+      return { status: "not_modified", reason: "invalidPath" };
+    }
+  }
+  const status = toolResultStatus(part);
+  if (status === "changed" || status === "unchanged") return { status };
+  if (status === "not_modified") {
+    const reason =
+      output && typeof output === "object" && "reason" in output
+        ? refusalReasons.find((value) => value === output.reason)
+        : undefined;
+    return { status, reason };
+  }
+  return { status: "unknown" };
+}
+
+export function fileReadSucceeded(part: ToolUIPart | DynamicToolUIPart) {
+  const name = getToolName(part);
+  if ((name !== "read_file" && name !== "list_files") || part.state !== "output-available") return false;
+  if (toolResultStatus(part) === "read") return true;
+  const { output } = part;
+  return (
+    typeof output === "string" &&
+    !(
+      /^(?:No (?:file|directory) at |That is the game directory|path cannot be empty|The game directory is empty)/.test(
+        output,
+      ) ||
+      /^(?:".*" (?:isn't a usable path|is outside the game directory)|[\w./-]+ (?:is a directory|has no files in it|is \d+ bytes, over the ))/.test(
+        output,
+      )
+    )
+  );
+}
+
 /** The browser renders text, file activity and questions. The agent reads full history from Neon. */
 export function displayChatMessages(messages: UIMessage[]): UIMessage[] {
   return messages.map((message) => ({
@@ -39,7 +110,8 @@ export function displayChatMessages(messages: UIMessage[]): UIMessage[] {
       if (part.type === "text" && isReferenceContext(part.text, index)) return [];
       if (part.type === "text") return [{ type: "text", text: part.text, state: part.state }];
       if (!isToolUIPart(part)) return [];
-      if (getToolName(part) === ASK_PLAYER) return [part];
+      const name = getToolName(part);
+      if (name === ASK_PLAYER) return [part];
 
       const path = toolCallPath(part.input);
       const summary = {
@@ -50,37 +122,43 @@ export function displayChatMessages(messages: UIMessage[]): UIMessage[] {
         resultProviderMetadata: undefined,
         toolMetadata: undefined,
       };
-      const status = toolResultStatus(part);
-      return [summary.state === "output-available" ? { ...summary, output: status ? { status } : null } : summary];
+      const status =
+        name === "read_file" || name === "list_files"
+          ? fileReadSucceeded(part)
+            ? "read"
+            : "unavailable"
+          : toolResultStatus(part);
+      return [
+        summary.state === "output-available"
+          ? { ...summary, output: fileMutationOutcome(part) ?? (status ? { status } : null) }
+          : summary,
+      ];
     }),
   }));
 }
 
-export function gamePreviewRevision(messages: UIMessage[]) {
+export function gamePreviewActivity(messages: UIMessage[]) {
   let firstFileRead: string | undefined;
-  let latestFileEdit: string | undefined;
-  for (const { parts } of messages) {
+  let edit: { toolCallId: string; messageId: string } | undefined;
+  for (const { id, parts } of messages) {
     for (const part of parts) {
       if (!isToolUIPart(part) || part.state !== "output-available") continue;
-
-      switch (getToolName(part)) {
-        case "write_file":
-        case "replace_text":
-        case "delete_file":
-          latestFileEdit = part.toolCallId;
-          break;
-        case "create_blender_asset":
-        case "optimize_blender_asset":
-          if (toolResultStatus(part) === "ready") latestFileEdit = part.toolCallId;
-          break;
-        case "read_file":
-        case "list_files":
-          firstFileRead ??= part.toolCallId;
-          break;
+      const name = getToolName(part);
+      if (
+        fileMutationOutcome(part)?.status === "changed" ||
+        ((name === "create_blender_asset" || name === "optimize_blender_asset") && toolResultStatus(part) === "ready")
+      ) {
+        edit = { toolCallId: part.toolCallId, messageId: id };
       }
+      if (!firstFileRead && fileReadSucceeded(part)) firstFileRead = part.toolCallId;
     }
   }
-  return latestFileEdit ?? firstFileRead;
+  return { edit, firstFileRead };
+}
+
+export function gamePreviewRevision(messages: UIMessage[]) {
+  const { edit, firstFileRead } = gamePreviewActivity(messages);
+  return edit?.toolCallId ?? firstFileRead;
 }
 
 const turnOutcome = z.enum(["idle", "stopped", "turnFailed"]);

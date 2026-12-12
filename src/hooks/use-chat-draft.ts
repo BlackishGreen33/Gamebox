@@ -14,6 +14,12 @@ type ChatDraft = {
 export const emptyChatDraft: ChatDraft = { prompt: "", references: [] };
 const chatDrafts = atom(new Map<string, ChatDraft>());
 
+export function appendDraftPrompt(prompt: string, addition: string) {
+  if (!prompt.trim()) return addition;
+  if (`\n\n${prompt}\n\n`.includes(`\n\n${addition}\n\n`)) return prompt;
+  return `${prompt.trimEnd()}\n\n${addition}`;
+}
+
 export function useChatDraft(id: string) {
   return useMemo(
     () =>

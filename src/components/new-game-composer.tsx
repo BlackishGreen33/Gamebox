@@ -14,9 +14,10 @@ import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { useChatDraft } from "@/hooks/use-chat-draft";
+import { appendDraftPrompt, useChatDraft } from "@/hooks/use-chat-draft";
+import { useDefaultChatMode } from "@/hooks/use-chat-mode";
 import { createGame } from "@/libs/games/actions";
-import type { GameMode } from "@/libs/games/chat-options";
+import { type GameMode, gameModes } from "@/libs/games/chat-options";
 import type { ConversationReference } from "@/libs/games/conversation-reference";
 import type { SidebarProject } from "@/libs/games/queries";
 import { suggestions } from "@/libs/games/suggestions";
@@ -56,7 +57,10 @@ function NewGameForm({ hasWorkspace, userId, project }: WorkspaceAccess & { proj
   const { messages } = useI18n();
   const draftId = `new:${project?.id ?? ""}`;
   const [draft, setDraft] = useAtom(useChatDraft(draftId));
+  const [defaultMode] = useDefaultChatMode();
+  const effectiveMode = draft.mode ?? defaultMode;
   const onboardingDraftKey = "gamebox:workspace-draft:" + userId;
+  const onboardingModeKey = onboardingDraftKey + ":mode";
   const [error, setError] = useState<Extract<Awaited<ReturnType<typeof createGame>>, string>>();
   const [pending, setPending] = useState(false);
   const [opening, startOpening] = useTransition();
@@ -68,13 +72,18 @@ function NewGameForm({ hasWorkspace, userId, project }: WorkspaceAccess & { proj
     if (project) return;
     try {
       const prompt = sessionStorage.getItem(onboardingDraftKey);
-      if (!prompt) return;
-      setDraft((current) => (current.prompt ? current : { ...current, prompt }));
-      if (hasWorkspace) sessionStorage.removeItem(onboardingDraftKey);
+      const storedMode = sessionStorage.getItem(onboardingModeKey);
+      const mode = gameModes.find((value) => value === storedMode);
+      if (!prompt && !mode) return;
+      setDraft((current) => ({ ...current, prompt: current.prompt || prompt || "", mode: current.mode ?? mode }));
+      if (hasWorkspace) {
+        sessionStorage.removeItem(onboardingDraftKey);
+        sessionStorage.removeItem(onboardingModeKey);
+      }
     } catch {
       // Browser storage can be disabled. The composer still accepts a draft.
     }
-  }, [hasWorkspace, onboardingDraftKey, project, setDraft]);
+  }, [hasWorkspace, onboardingDraftKey, onboardingModeKey, project, setDraft]);
 
   function updatePrompt(prompt: string) {
     setDraft((current) => ({ ...current, prompt }));
@@ -86,6 +95,22 @@ function NewGameForm({ hasWorkspace, userId, project }: WorkspaceAccess & { proj
       // The prompt is still in the current composer's draft.
     }
   }
+
+  function switchToBuild() {
+    setDraft((current) => ({ ...current, mode: "build" }));
+    if (!hasWorkspace) {
+      try {
+        sessionStorage.setItem(onboardingModeKey, "build");
+      } catch {
+        // The mode is still set on the temporary draft.
+      }
+    }
+    inputRef.current?.focus();
+  }
+
+  const showBuildHint =
+    effectiveMode === "chat" &&
+    suggestions.some(({ id }) => appendDraftPrompt(draft.prompt, messages.suggestions[id].prompt) === draft.prompt);
 
   async function handleSubmit(
     value: string,
@@ -175,6 +200,21 @@ function NewGameForm({ hasWorkspace, userId, project }: WorkspaceAccess & { proj
           </p>
         )}
       </div>
+      {showBuildHint && (
+        <div className="flex flex-wrap items-center justify-center gap-x-2 text-sm text-muted-foreground">
+          <p role="status">{messages.home.exampleAskHint}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="pointer-coarse:min-h-11"
+            disabled={pending || opening}
+            onClick={switchToBuild}
+          >
+            {messages.home.exampleSwitchToBuild}
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap justify-center gap-2" aria-label={messages.home.examples} role="group">
         {suggestions.map(({ id, icon: Icon }) => {
           const { label, prompt: suggestionPrompt } = messages.suggestions[id];
@@ -186,7 +226,7 @@ function NewGameForm({ hasWorkspace, userId, project }: WorkspaceAccess & { proj
               className="rounded-lg bg-transparent font-normal text-muted-foreground pointer-coarse:min-h-11"
               disabled={pending || opening}
               onClick={() => {
-                updatePrompt(suggestionPrompt);
+                updatePrompt(appendDraftPrompt(draft.prompt, suggestionPrompt));
                 setError(undefined);
                 inputRef.current?.focus();
               }}

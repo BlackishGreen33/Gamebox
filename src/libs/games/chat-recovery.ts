@@ -59,10 +59,14 @@ async function readChannel(chatId: string, direction: "in" | "out", signal: Abor
   return channelRecords.parse(await response.json()).records;
 }
 
-async function readRecoveryRecords(chatId: string, savedCursor: number, signal: AbortSignal) {
+async function readRecoveryRecords(chatId: string, savedCursor: number, signal: AbortSignal, readInputEarly = false) {
   const [output, initialInput] = await Promise.all([
     readChannel(chatId, "out", signal, savedCursor > 0 ? String(savedCursor - 1) : undefined),
-    savedCursor < 0 ? readChannel(chatId, "in", signal) : undefined,
+    savedCursor < 0
+      ? readChannel(chatId, "in", signal)
+      : readInputEarly
+        ? readChannel(chatId, "in", signal).catch(() => undefined)
+        : undefined,
   ]);
   const completedTurns = output
     .filter(({ headers }) => headers.some(([name, value]) => name === "trigger-control" && value === "turn-complete"))
@@ -72,7 +76,17 @@ async function readRecoveryRecords(chatId: string, savedCursor: number, signal: 
       observedThrough: readCursor(headers, "session-in-consumed-id"),
     }));
   const savedInputFloor = completedTurns.find(({ seqNum }) => seqNum === savedCursor)?.resumeFrom;
-  const input = initialInput ?? (await readChannel(chatId, "in", signal, savedInputFloor?.toString()));
+  const latestInput = initialInput?.at(-1)?.seqNum ?? -1;
+  const laterBoundary =
+    readInputEarly &&
+    completedTurns.some(
+      ({ seqNum, resumeFrom, observedThrough }) =>
+        seqNum > savedCursor && (observedThrough ?? resumeFrom ?? -1) > latestInput,
+    );
+  const input =
+    initialInput && !laterBoundary
+      ? initialInput.filter(({ seqNum }) => savedInputFloor === undefined || seqNum > savedInputFloor)
+      : await readChannel(chatId, "in", signal, savedInputFloor?.toString());
   return { completedTurns, savedInputFloor, input };
 }
 
@@ -105,9 +119,12 @@ export async function restoreGameChat({
   // Start both channel reads as early as their cursors allow. A missing or
   // closed session still takes precedence over an error reading its records.
   const earlyRead = new AbortController();
+  // ponytail: short settled chats can read the full input tail in parallel.
+  // Keep the cursor-bounded read for longer histories and delivery recovery.
+  const readInputEarly = outcome === "idle" && !pendingDelivery && messages.length <= 8;
   const records =
     savedCursor >= 0
-      ? readRecoveryRecords(chatId, savedCursor, AbortSignal.any([signal, earlyRead.signal])).then(
+      ? readRecoveryRecords(chatId, savedCursor, AbortSignal.any([signal, earlyRead.signal]), readInputEarly).then(
           (value) => ({ value }),
           (error: unknown) => ({ error }),
         )

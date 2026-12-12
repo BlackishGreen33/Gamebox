@@ -23,6 +23,7 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
   useTransition,
@@ -69,10 +70,7 @@ type ChangeGame = (gameId: string, change: GameChange) => Promise<void>;
 type Navigate = (href: string) => void;
 
 const ConversationsContext = createContext<{
-  games: Promise<SidebarGame[]>;
-  projects: Promise<SidebarProject[]>;
-  saved: SidebarChange[];
-  pending: SidebarChange[];
+  data: Promise<SidebarData>;
   changeGame: ChangeGame;
 } | null>(null);
 const composerFocus = atom<{ projectId: string | null } | null>(null);
@@ -117,17 +115,13 @@ function useConversations() {
   const context = useContext(ConversationsContext);
   if (!context) throw new Error("Conversations must be used within AppSidebar");
 
-  const data = { games: use(context.games), projects: use(context.projects) };
-  return {
-    ...context.pending.reduce(updateSidebar, context.saved.reduce(updateSidebar, data)),
-    changeGame: context.changeGame,
-  };
+  return { ...use(context.data), changeGame: context.changeGame };
 }
 
 export function useSidebarProject(projectId: string) {
   const context = useContext(ConversationsContext);
   if (!context) return;
-  return use(context.projects).find(({ id }) => id === projectId);
+  return use(context.data).projects.find(({ id }) => id === projectId);
 }
 
 export function useNewChatFocus(projectId: string | null, input: RefObject<HTMLTextAreaElement | null>) {
@@ -249,14 +243,20 @@ export function AppSidebar({
     },
   });
 
+  const { pending, saved } = sidebar;
+  const data = useMemo(
+    () =>
+      Promise.all([games, projects]).then(([savedGames, savedProjects]) =>
+        pending.reduce(updateSidebar, saved.reduce(updateSidebar, { games: savedGames, projects: savedProjects })),
+      ),
+    [games, projects, pending, saved],
+  );
   const changeGame: ChangeGame = (gameId, change) => saveSidebarChange({ gameId, change });
 
   return (
     <SidebarProvider defaultOpen={defaultOpen}>
-      <ConversationsContext.Provider
-        value={{ games, projects, saved: sidebar.saved, pending: sidebar.pending, changeGame }}
-      >
-        <WorkspaceSidebar {...{ games, credits, canOrganize, saveSidebarChange }} {...props} />
+      <ConversationsContext.Provider value={{ data, changeGame }}>
+        <WorkspaceSidebar {...{ data, credits, canOrganize, saveSidebarChange }} {...props} />
         <SidebarInset className="min-w-0">{children}</SidebarInset>
       </ConversationsContext.Provider>
     </SidebarProvider>
@@ -445,13 +445,13 @@ function ConversationGroups({
 }
 
 function WorkspaceSidebar({
-  games,
+  data,
   credits,
   canOrganize,
   saveSidebarChange,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
-  games: Promise<SidebarGame[]>;
+  data: Promise<SidebarData>;
   credits?: Promise<bigint | null>;
   canOrganize: boolean;
   saveSidebarChange: (change: ProjectSidebarChange) => Promise<void>;
@@ -542,7 +542,7 @@ function WorkspaceSidebar({
                 {isMobile ? (
                   <DrawerConversationSearch
                     active={searchInDrawer}
-                    games={games}
+                    data={data}
                     onSelect={selectConversation}
                     trigger={searchButton}
                   />
@@ -623,7 +623,7 @@ function WorkspaceSidebar({
           {sidebar.openingPage}
         </div>
       )}
-      {!searchInDrawer && <ConversationSearch games={games} dialogRef={searchDialog} onSelect={selectConversation} />}
+      {!searchInDrawer && <ConversationSearch data={data} dialogRef={searchDialog} onSelect={selectConversation} />}
       {projectDialogOpen && (
         <NameDialog
           title={conversations.newProject}

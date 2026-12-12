@@ -9,7 +9,7 @@ import { GAME_CHAT_QUEUE_TTL, readGameChatOptions } from "@/libs/games/chat-opti
 import { loadGameMessages, loadGameOrgId, saveGameMessages, saveGameTurn } from "@/libs/games/chat-store";
 import { gameInstructions } from "@/libs/games/instructions";
 import { getGameModel, getGameModelId } from "@/libs/games/models";
-import { createGameTools } from "@/libs/games/tools";
+import { compactFileReads, createGameTools } from "@/libs/games/tools";
 import { describeError, elapsed, logger } from "@/libs/observability";
 
 // A turn is a read-edit-read loop over the game's files, so it needs room for
@@ -197,7 +197,8 @@ export const gameChat = chat.agent({
     const rates = getModelRates();
     const model = getGameModel({ includeUsage: Boolean(rates) });
     const orgId = rates ? await loadGameOrgId(chatId) : undefined;
-    const submissions = chat.history.all().filter(({ role }) => role === "user");
+    const history = chat.history.all();
+    const submissions = history.filter(({ role }) => role === "user");
     const { gameboxMode = "auto" } = readGameChatOptions(submissions.at(-1)?.metadata) ?? {};
     const attachments = new Set<string>();
     for (const { metadata } of submissions.toReversed()) {
@@ -227,7 +228,7 @@ export const gameChat = chat.agent({
             ]
           : []),
       ],
-      messages,
+      messages: compactFileReads(messages, history),
       // Fires on stop and on cancel. Without it, Stop only updates the UI.
       abortSignal: signal,
       stopWhen: stepCountIs(MAX_STEPS),

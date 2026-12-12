@@ -1,12 +1,13 @@
 "use client";
 
 import { CopyIcon, ExternalLinkIcon, RotateCcwIcon, Share2Icon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { copyConversationLink } from "@/components/conversation-dialogs";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -16,7 +17,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { toast } from "@/components/ui/toast";
 import type { GameVersionAction, GameVersions } from "@/libs/games/version-contract";
 import { useI18n } from "@/libs/i18n/context";
 
@@ -37,12 +37,32 @@ export function PreviewVersionControls({
   const { preview, conversations, chat } = messages;
   const [shareOpen, setShareOpen] = useState(false);
   const [shareError, setShareError] = useState<string>();
+  const [restoreRevision, setRestoreRevision] = useState<string>();
+  const [restoreError, setRestoreError] = useState<string>();
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const restoring = useRef(false);
+  const cancelRestore = useRef<HTMLButtonElement>(null);
   const { revision, canRestore, canPublish, shareId } = versions;
   const showShare = canPublish || Boolean(shareId);
   const shareBusy = pending === "publish" || pending === "revoke";
   const path = shareId ? `/play/${gameId}/${shareId}` : undefined;
 
-  if (!canRestore && !showShare && !shareOpen) return null;
+  if (!canRestore && !showShare && !shareOpen && !restoreRevision) return null;
+
+  async function restoreVersion() {
+    if (!restoreRevision || disabled || pending || restoring.current) return;
+    restoring.current = true;
+    setRestoreBusy(true);
+    setRestoreError(undefined);
+    try {
+      const error = await onAction({ action: "restore", revision: restoreRevision });
+      if (error) setRestoreError(error);
+      else setRestoreRevision(undefined);
+    } finally {
+      restoring.current = false;
+      setRestoreBusy(false);
+    }
+  }
 
   async function updateShare() {
     setShareError(undefined);
@@ -53,21 +73,63 @@ export function PreviewVersionControls({
 
   return (
     <div className="flex shrink-0 flex-wrap justify-end gap-1 border-b border-border/70 bg-background px-2 py-1">
-      {canRestore && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="pointer-coarse:min-h-11"
-          disabled={disabled || Boolean(pending)}
-          onClick={async () => {
-            const error = await onAction({ action: "restore", revision });
-            if (error) toast.add({ title: error, type: "error" });
-          }}
+      <Dialog
+        open={restoreRevision !== undefined}
+        onOpenChange={(open) => {
+          if (restoring.current) return;
+          setRestoreError(undefined);
+          setRestoreRevision(open ? revision : undefined);
+        }}
+      >
+        {(canRestore || restoreRevision) && (
+          <DialogTrigger
+            render={<Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" />}
+            disabled={disabled || Boolean(pending)}
+          >
+            <RotateCcwIcon aria-hidden />
+            {preview.versionRestore}
+          </DialogTrigger>
+        )}
+        <DialogContent
+          initialFocus={cancelRestore}
+          closeLabel={messages.close}
+          showCloseButton={!restoreBusy}
+          className="[&>[data-slot=dialog-close]]:pointer-coarse:size-11"
         >
-          {pending === "restore" ? <Spinner aria-hidden /> : <RotateCcwIcon aria-hidden />}
-          {preview.versionRestore}
-        </Button>
-      )}
+          <DialogHeader className="pr-7">
+            <DialogTitle>{preview.versionRestore}</DialogTitle>
+            <DialogDescription>{preview.versionRestoreDescription}</DialogDescription>
+          </DialogHeader>
+          {restoreError && (
+            <p role="alert" className="text-sm text-destructive">
+              {restoreError}
+            </p>
+          )}
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button
+                  ref={cancelRestore}
+                  variant="outline"
+                  disabled={restoreBusy}
+                  className="pointer-coarse:min-h-11"
+                />
+              }
+            >
+              {messages.cancel}
+            </DialogClose>
+            <Button
+              variant="destructive"
+              className="pointer-coarse:min-h-11"
+              disabled={disabled || Boolean(pending) || restoreBusy}
+              onClick={() => void restoreVersion()}
+            >
+              {restoreBusy && <Spinner aria-hidden />}
+              {preview.versionRestoreConfirm}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={shareOpen}
         onOpenChange={(open) => {

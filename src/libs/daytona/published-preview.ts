@@ -6,21 +6,36 @@ import type { Sandbox } from "@daytona/sdk/v0";
 
 import { hasPublishedGame, PUBLIC_GAME_ROOT } from "@/libs/daytona/game-versions";
 import { getRunningSandbox } from "@/libs/daytona/utils";
+import { logger } from "@/libs/observability";
 
 const PUBLIC_PREVIEW_PORT = 3001;
 
-export async function getPublishedPreviewUrl(sandboxId: string, shareId: string) {
-  const { sandbox } = await getRunningSandbox(sandboxId);
-  if (!(await hasPublishedGame(sandbox, shareId))) return;
+export async function getPublishedPreview(sandboxId: string, shareId: string) {
+  let sandbox: Sandbox;
+  try {
+    ({ sandbox } = await getRunningSandbox(sandboxId));
+    if (!(await hasPublishedGame(sandbox, shareId))) return;
+  } catch {
+    logger.warn("Could not verify the published game");
+    return;
+  }
 
   const [server, signed] = await Promise.allSettled([
     ensurePublishedServer(sandbox),
     sandbox.getSignedPreviewUrl(PUBLIC_PREVIEW_PORT, 3600),
   ]);
-  if (server.status === "rejected") throw server.reason;
-  const { url } =
-    signed.status === "fulfilled" ? signed.value : await sandbox.getSignedPreviewUrl(PUBLIC_PREVIEW_PORT, 3600);
-  return new URL(`/${shareId}/`, url).href;
+  if (server.status === "rejected") {
+    logger.warn("Could not start the published game server");
+    return { status: "unavailable" } as const;
+  }
+  try {
+    const { url } =
+      signed.status === "fulfilled" ? signed.value : await sandbox.getSignedPreviewUrl(PUBLIC_PREVIEW_PORT, 3600);
+    return { status: "ready", url: new URL(`/${shareId}/`, url).href } as const;
+  } catch {
+    logger.warn("Could not sign the published preview URL");
+    return { status: "unavailable" } as const;
+  }
 }
 
 async function ensurePublishedServer(sandbox: Sandbox) {
