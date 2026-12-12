@@ -1,15 +1,17 @@
 "use client";
 
-import { useSetAtom } from "jotai";
+import { OrganizationSwitcher } from "@clerk/nextjs";
+import { useAtom } from "jotai";
 import { FolderIcon } from "lucide-react";
 import Link from "next/link";
 import { unstable_rethrow, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useRef, useState, useTransition } from "react";
+import { Suspense, useEffect, useRef, useState, useTransition } from "react";
 
 import { MobileSidebarTrigger, useNewChatFocus, useSidebarProject } from "@/components/app-sidebar";
 import { ChatComposer } from "@/components/chat-composer";
 import { GameboxLogo } from "@/components/gamebox-logo";
 import { Button } from "@/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useChatDraft } from "@/hooks/use-chat-draft";
@@ -20,7 +22,9 @@ import type { SidebarProject } from "@/libs/games/queries";
 import { suggestions } from "@/libs/games/suggestions";
 import { useI18n } from "@/libs/i18n/context";
 
-export function NewGameComposer() {
+type WorkspaceAccess = { userId: string; hasWorkspace: boolean };
+
+export function NewGameComposer(workspace: WorkspaceAccess) {
   const projectId = useSearchParams().get("project");
   const { messages } = useI18n();
   return (
@@ -31,33 +35,57 @@ export function NewGameComposer() {
           <GameboxLogo className="mb-1 size-12" />
           <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">{messages.home.title}</h1>
         </div>
-        {projectId ? (
+        {projectId && workspace.hasWorkspace ? (
           <Suspense fallback={<Skeleton aria-busy="true" className="h-32 motion-reduce:animate-none" />}>
-            <ProjectGameForm projectId={projectId} />
+            <ProjectGameForm {...workspace} projectId={projectId} />
           </Suspense>
         ) : (
-          <NewGameForm />
+          <NewGameForm {...workspace} />
         )}
       </div>
     </div>
   );
 }
 
-function ProjectGameForm({ projectId }: { projectId: string }) {
+function ProjectGameForm({ projectId, ...workspace }: WorkspaceAccess & { projectId: string }) {
   const project = useSidebarProject(projectId);
-  return <NewGameForm key={project?.id} project={project} />;
+  return <NewGameForm key={project?.id} {...workspace} project={project} />;
 }
 
-function NewGameForm({ project }: { project?: SidebarProject }) {
+function NewGameForm({ hasWorkspace, userId, project }: WorkspaceAccess & { project?: SidebarProject }) {
   const { messages } = useI18n();
   const draftId = `new:${project?.id ?? ""}`;
-  const setDraft = useSetAtom(useChatDraft(draftId));
+  const [draft, setDraft] = useAtom(useChatDraft(draftId));
+  const onboardingDraftKey = "gamebox:workspace-draft:" + userId;
   const [error, setError] = useState<Extract<Awaited<ReturnType<typeof createGame>>, string>>();
   const [pending, setPending] = useState(false);
   const [opening, startOpening] = useTransition();
   const router = useRouter();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useNewChatFocus(project?.id ?? null, inputRef);
+
+  useEffect(() => {
+    if (project) return;
+    try {
+      const prompt = sessionStorage.getItem(onboardingDraftKey);
+      if (!prompt) return;
+      setDraft((current) => (current.prompt ? current : { ...current, prompt }));
+      if (hasWorkspace) sessionStorage.removeItem(onboardingDraftKey);
+    } catch {
+      // Browser storage can be disabled. The composer still accepts a draft.
+    }
+  }, [hasWorkspace, onboardingDraftKey, project, setDraft]);
+
+  function updatePrompt(prompt: string) {
+    setDraft((current) => ({ ...current, prompt }));
+    if (hasWorkspace) return;
+    try {
+      if (prompt) sessionStorage.setItem(onboardingDraftKey, prompt);
+      else sessionStorage.removeItem(onboardingDraftKey);
+    } catch {
+      // The prompt is still in the current composer's draft.
+    }
+  }
 
   async function handleSubmit(
     value: string,
@@ -96,13 +124,33 @@ function NewGameForm({ project }: { project?: SidebarProject }) {
         </p>
       )}
       <div>
-        <ChatComposer
-          draftId={draftId}
-          inputRef={inputRef}
-          onSubmit={handleSubmit}
-          pendingLabel={messages.home.creating}
-          disabled={opening}
-        />
+        {hasWorkspace ? (
+          <ChatComposer
+            draftId={draftId}
+            inputRef={inputRef}
+            onSubmit={handleSubmit}
+            pendingLabel={messages.home.creating}
+            disabled={opening}
+          />
+        ) : (
+          <InputGroup className="rounded-2xl bg-card shadow-xs dark:bg-card">
+            <InputGroupTextarea
+              ref={inputRef}
+              name="prompt"
+              aria-label={messages.chat.input}
+              aria-describedby="workspace-draft-hint"
+              placeholder={messages.home.prompt}
+              rows={1}
+              value={draft.prompt}
+              onChange={(event) => updatePrompt(event.target.value)}
+              className="field-sizing-content max-h-44 min-h-14 px-4 pt-3.5 text-sm"
+            />
+            <InputGroupAddon align="block-end" className="flex-wrap justify-between gap-x-3 px-4">
+              <p id="workspace-draft-hint">{messages.home.chooseWorkspace}</p>
+              <OrganizationSwitcher hidePersonal afterCreateOrganizationUrl="/" afterSelectOrganizationUrl="/" />
+            </InputGroupAddon>
+          </InputGroup>
+        )}
         {opening && (
           <p role="status" className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner aria-hidden />
@@ -138,7 +186,7 @@ function NewGameForm({ project }: { project?: SidebarProject }) {
               className="rounded-lg bg-transparent font-normal text-muted-foreground pointer-coarse:min-h-11"
               disabled={pending || opening}
               onClick={() => {
-                setDraft((current) => ({ ...current, prompt: suggestionPrompt }));
+                updatePrompt(suggestionPrompt);
                 setError(undefined);
                 inputRef.current?.focus();
               }}
