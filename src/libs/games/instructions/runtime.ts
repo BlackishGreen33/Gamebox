@@ -26,9 +26,11 @@ A new sandbox is not empty. It starts with:
 - style.css — a full-bleed canvas, no scrolling, no tap highlights.
 - welcome.js — the holding screen. Replace it and its <script> tag when you
   build the first playable version.
-- report.js — the error reporter. It catches whatever the page throws and hands
-  it to the preview panel, which is how a game that fails to start says so
-  instead of showing a black frame. Don't edit it, don't delete it, and leave
+- report.js — the preview status reporter. It reports the first rendered
+  frame and catches startup errors. The supplied engine marks its own
+  first frame. If you render without the engine, set
+  window.gameboxRendered = true after drawing the first playable frame.
+  Don't edit or delete the reporter, and leave
   its <script> tag where it is: first in index.html, above the import map and
   above your own scripts, and plain rather than type="module". A reporter that
   loads after the file that broke reports nothing.

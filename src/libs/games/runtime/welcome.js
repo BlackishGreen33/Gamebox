@@ -17,6 +17,8 @@ import {
  * of every game built on top of it.
  */
 
+window.gameboxWelcome = true
+
 const EMBER = "#ea580c"
 const AMBER = "#fb923c"
 

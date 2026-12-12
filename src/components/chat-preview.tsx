@@ -14,10 +14,11 @@ import { MAX_GAME_TRIANGLES } from "@/libs/games/chat-options";
 import { useI18n } from "@/libs/i18n/context";
 
 const HEALTH_POLL_MS = 1000;
-const FIRST_REPLY_TIMEOUT_MS = 12_000;
+const STARTUP_TIMEOUT_MS = 12_000;
 
 const frameStatus = z.object({
   type: z.literal("game-status"),
+  startup: z.enum(["waiting", "welcome", "rendered"]).optional(),
   peakTriangles: z.int().nonnegative().optional(),
   error: z
     .object({
@@ -29,6 +30,8 @@ const frameStatus = z.object({
     })
     .nullable(),
 });
+
+type FrameHealth = "ready" | "welcome" | "connectionTimeout" | "renderTimeout" | "crashed";
 
 /**
  * The running game, embedded from its sandbox.
@@ -63,8 +66,9 @@ export function ChatPreview({
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [reload, setReload] = useState(0);
   const frameKey = ready ? `${ready.key}:${reload}` : undefined;
-  const [health, setHealth] = useState<{ key: string; status: "ready" | "timedOut" | "crashed" }>();
+  const [health, setHealth] = useState<{ key: string; status: FrameHealth }>();
   const [budget, setBudget] = useState<{ key: string; triangles: number }>();
+  const measuredFrame = useRef<string>(undefined);
 
   useEffect(() => {
     if (!error) return;
@@ -83,9 +87,27 @@ export function ChatPreview({
 
     const { origin, hostname } = new URL(ready.url);
     const key = frameKey;
+    const startedAt = performance.now();
     let responded = false;
+    let startupResolved = false;
     let peakTriangles = MAX_GAME_TRIANGLES;
-    const timeout = window.setTimeout(() => setHealth({ key, status: "timedOut" }), FIRST_REPLY_TIMEOUT_MS);
+
+    const recordStartup = (outcome: "rendered" | "connection_timeout" | "render_timeout" | "crashed") => {
+      if (measuredFrame.current === key) return;
+
+      measuredFrame.current = key;
+      Sentry.logger.info("Game preview startup", {
+        "game.id": gameId,
+        "game.revision": ready.revision ?? "initial",
+        "preview.outcome": outcome,
+        duration_ms: Math.round(performance.now() - startedAt),
+      });
+    };
+
+    const timeout = window.setTimeout(() => {
+      setHealth({ key, status: responded ? "renderTimeout" : "connectionTimeout" });
+      recordStartup(responded ? "render_timeout" : "connection_timeout");
+    }, STARTUP_TIMEOUT_MS);
     const ping = () => frame.contentWindow?.postMessage({ type: "game-ping" }, origin);
 
     const onMessage = (event: MessageEvent) => {
@@ -93,22 +115,26 @@ export function ChatPreview({
       const result = frameStatus.safeParse(event.data);
       if (!result.success) return;
 
-      if (!responded) {
-        responded = true;
-        clearTimeout(timeout);
-        setHealth({ key, status: "ready" });
+      responded = true;
+      const { startup, peakTriangles: triangles, error: frameError } = result.data;
+      if (!frameError) {
+        if (!startupResolved && startup !== "waiting") {
+          startupResolved = true;
+          clearTimeout(timeout);
+          // Older sandboxes report connectivity and errors without the render signal.
+          setHealth({ key, status: startup === "welcome" ? "welcome" : "ready" });
+          if (startup === "rendered") recordStartup("rendered");
+        }
+        if (triangles !== undefined && triangles > peakTriangles) {
+          peakTriangles = triangles;
+          setBudget({ key, triangles });
+        }
+        return;
       }
-      if (result.data.peakTriangles !== undefined && result.data.peakTriangles > peakTriangles) {
-        peakTriangles = result.data.peakTriangles;
-        setBudget({ key, triangles: peakTriangles });
-      }
-      const frameError = result.data.error;
-      if (!frameError) return;
 
-      clearInterval(timer);
-      frame.removeEventListener("load", ping);
-      window.removeEventListener("message", onMessage);
+      stopMonitoring();
       setHealth({ key, status: "crashed" });
+      if (!startupResolved) recordStartup("crashed");
 
       // A signed preview can carry credentials in the hostname and query.
       const redactPreview = (value: string) => value.replaceAll(hostname, "[preview]").replace(/[?#][^\s)'"]*/g, "");
@@ -130,41 +156,44 @@ export function ChatPreview({
       Sentry.logger.error("Game preview crashed", attributes);
     };
 
-    window.addEventListener("message", onMessage);
-    frame.addEventListener("load", ping);
-    const timer = setInterval(ping, HEALTH_POLL_MS);
-    ping();
-
-    return () => {
+    const stopMonitoring = () => {
       frame.removeEventListener("load", ping);
       window.removeEventListener("message", onMessage);
       clearInterval(timer);
       clearTimeout(timeout);
     };
+
+    window.addEventListener("message", onMessage);
+    frame.addEventListener("load", ping);
+    const timer = setInterval(ping, HEALTH_POLL_MS);
+    ping();
+
+    return stopMonitoring;
   }, [ready, gameId, frameKey, visible]);
 
   const frameHealth = health?.key === frameKey ? health?.status : undefined;
   const httpStatus = error instanceof PreviewRequestError ? error.status : undefined;
   const requestError = httpStatus === 404 ? preview.notFound : preview.unavailable;
   const loading = isFetching || Boolean(ready && !error && !frameHealth);
-  const overBudget = budget?.key === frameKey && budget !== undefined && frameHealth === "ready";
-  const status = loading
-    ? health
-      ? preview.updating
-      : preview.starting
-    : error
-      ? requestError
-      : frameHealth === "timedOut"
-        ? preview.loadTimeout
-        : frameHealth === "crashed"
-          ? preview.runtimeError
-          : overBudget
-            ? preview.triangleBudget
-                .replace("{count}", budget.triangles.toLocaleString(locale))
-                .replace("{limit}", MAX_GAME_TRIANGLES.toLocaleString(locale))
-            : undefined;
-  const canRetry = Boolean(status) && !loading && !overBudget && httpStatus !== 404;
-  const waitingForFrame = !loading && !error && frameHealth === "timedOut";
+  const waitingForFrame =
+    !loading && !error && (frameHealth === "connectionTimeout" || frameHealth === "renderTimeout");
+  const confirmAccess = waitingForFrame && frameHealth === "connectionTimeout";
+  const showWelcome = !loading && !error && frameHealth === "welcome";
+  const overBudget = !loading && !error && budget?.key === frameKey && budget !== undefined && frameHealth === "ready";
+  const healthMessage = {
+    welcome: preview.notReady,
+    connectionTimeout: preview.loadTimeout,
+    renderTimeout: preview.loadTimeout,
+    crashed: preview.runtimeError,
+    ready: overBudget
+      ? preview.triangleBudget
+          .replace("{count}", budget.triangles.toLocaleString(locale))
+          .replace("{limit}", MAX_GAME_TRIANGLES.toLocaleString(locale))
+      : undefined,
+  } satisfies Record<FrameHealth, string | undefined>;
+  const loadingMessage = health ? preview.updating : preview.starting;
+  const status = loading ? loadingMessage : error ? requestError : frameHealth && healthMessage[frameHealth];
+  const canRetry = !loading && (error ? httpStatus !== 404 : waitingForFrame || frameHealth === "crashed");
 
   return (
     <div className="relative h-full min-h-0 bg-muted/25">
@@ -188,13 +217,22 @@ export function ChatPreview({
       )}
       {status && (
         <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-center">
-          <Alert role={loading || overBudget ? "status" : "alert"} className="pointer-events-auto w-fit max-w-sm">
-            {loading ? <Spinner aria-hidden role={undefined} /> : <CircleAlertIcon aria-hidden />}
+          <Alert
+            role={loading || showWelcome || overBudget ? "status" : "alert"}
+            className="pointer-events-auto w-fit max-w-sm"
+          >
+            {loading ? (
+              <Spinner aria-hidden role={undefined} />
+            ) : showWelcome ? (
+              <Gamepad2Icon aria-hidden />
+            ) : (
+              <CircleAlertIcon aria-hidden />
+            )}
             <AlertTitle>{status}</AlertTitle>
-            {waitingForFrame && <AlertDescription>{preview.confirmAccess}</AlertDescription>}
+            {confirmAccess && <AlertDescription>{preview.confirmAccess}</AlertDescription>}
             {canRetry && (
               <div className="col-start-2 mt-2 flex flex-wrap gap-2">
-                {waitingForFrame && ready && (
+                {confirmAccess && ready && (
                   <Button
                     variant="outline"
                     size="sm"

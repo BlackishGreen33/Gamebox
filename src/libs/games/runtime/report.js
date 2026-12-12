@@ -112,22 +112,19 @@
   // The app polls rather than the frame pushing, because the frame is usually
   // broken before the app is listening — the error that matters most is thrown
   // during load, while the preview panel is still mounting. Holding it and
-  // answering on request means it survives that gap, and means a poll that
-  // finds nothing is itself the signal that the game is running.
+  // answering on request means it survives that gap.
   window.addEventListener("message", function (event) {
     var data = event.data
     if (!data || data.type !== PING) return
+    var source = event.source
+    if (source !== window.parent || event.origin === "null") return
 
-    // `error: null` rather than silence: an answered ping is how the app tells
-    // a healthy game from one that never got far enough to install this
-    // handler, and the two want very different things on screen.
-    //
-    // Replies go back to whoever asked, at any origin. The frame is served
-    // from a signed sandbox url and cannot know the app's origin ahead of
-    // time, and the reply says nothing the game's own source doesn't.
-    var source = event.source || window.parent
-    if (!source) return
+    // The engine records its triangle count after rendering, even for an empty scene.
+    var peakTriangles = window.gameboxPeakTriangles
+    var startup = "waiting"
+    if (window.gameboxWelcome === true) startup = "welcome"
+    else if (typeof peakTriangles === "number" || window.gameboxRendered === true) startup = "rendered"
 
-    source.postMessage({ type: STATUS, error: firstError, peakTriangles: window.gameboxPeakTriangles }, "*")
+    source.postMessage({ type: STATUS, error: firstError, peakTriangles: peakTriangles, startup: startup }, event.origin)
   })
 })()
