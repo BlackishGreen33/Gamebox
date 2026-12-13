@@ -226,6 +226,7 @@ export function GameChat({
             if (isUserInteraction) setChatWidth(layout[chatPanelId]);
           }}
           className={cn(
+            "[&>[data-separator=active]+[data-panel]_iframe]:pointer-events-none",
             !split && "[&>[data-panel]]:grow!",
             !showChat && "[&>[data-panel]:first-child]:hidden!",
             !previewVisible && "[&>[data-panel]:last-child]:hidden!",

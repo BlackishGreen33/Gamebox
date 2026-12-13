@@ -355,6 +355,98 @@ test("GB-05 gives a conversation with no game the entire work area at six widths
   expect(count(requests, previewPath)).toBe(0);
 });
 
+test("GB-05 resizes across the game iframe without interrupting play", async ({ page }) => {
+  const requests = await mountWorkspace(page, { messages: [user, assistant], hasPreview: true }, (route, url) => {
+    if (url.pathname === previewPath) return previewResponse(route, version1, "/play");
+    return mockGame(route, url);
+  });
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(workspaceOrigin + gamePath);
+  await openLatest(page).click();
+  const frame = iframe(page);
+  const pick = frame.getByRole("button", { name: "Pick up" });
+  const score = frame.locator("output");
+  await frame.getByRole("button", { name: "Start", exact: true }).click();
+  await pick.click();
+  await expect(score).toHaveText("1");
+
+  await page.setViewportSize({ width: 1280, height: 850 });
+  const grip = page.getByRole("separator", { name: en.preview.resize });
+  const chat = page.locator("#game-chat-panel");
+  const chatWidth = () => chat.evaluate((panel) => panel.getBoundingClientRect().width);
+  const gripCenter = async () => {
+    await expect(grip).toBeVisible();
+    const box = (await grip.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const hitTargets = (point: { x: number; y: number }) =>
+    page.evaluate(
+      ({ x, y }) => ({
+        grip: Boolean(document.elementFromPoint(x, y)?.closest('[role="separator"]')),
+        game: document.elementFromPoint(x + 18, y)?.tagName === "IFRAME",
+      }),
+      point,
+    );
+  await expect.poll(async () => hitTargets(await gripCenter())).toEqual({ grip: true, game: true });
+
+  const drag = async (offset: number) => {
+    const { x, y } = await gripCenter();
+    const before = await chatWidth();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + offset, y);
+    await page.mouse.up();
+    await expect.poll(async () => Math.round((await chatWidth()) - before)).toBe(offset);
+  };
+  await drag(110);
+  const afterRelease = await chatWidth();
+  await page.mouse.move(1100, 400);
+  expect(await chatWidth()).toBe(afterRelease);
+  await expect(score).toHaveText("1");
+  await pick.click();
+  await expect(score).toHaveText("2");
+
+  const touch = await page.context().newCDPSession(page);
+  const touchPoint = await gripCenter();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [touchPoint] });
+  await expect.poll(() => hitTargets(touchPoint)).toMatchObject({ game: false });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+  await touch.detach();
+  await expect.poll(() => hitTargets(touchPoint)).toEqual({ grip: true, game: true });
+  await pick.click();
+  await expect(score).toHaveText("3");
+
+  const point = await gripCenter();
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await expect.poll(() => hitTargets(point)).toMatchObject({ game: false });
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect.poll(() => hitTargets(point)).toEqual({ grip: true, game: true });
+  await page.mouse.up();
+  await pick.click();
+  await expect(score).toHaveText("4");
+
+  await drag(-110);
+  const beforeKeyboard = await chatWidth();
+  await grip.press("ArrowRight");
+  await expect.poll(chatWidth).toBeGreaterThan(beforeKeyboard);
+  await drag(110);
+  await frame.getByRole("button", { name: "Restart" }).click();
+  await expect(score).toHaveText("0");
+
+  await page.getByRole("button", { name: en.preview.hide, exact: true }).click();
+  await expect(score).toBeHidden();
+  await page.getByRole("button", { name: en.preview.open, exact: true }).click();
+  await expect(score).toBeVisible();
+  await page.setViewportSize({ width: 820, height: 850 });
+  await expect(grip).toBeHidden();
+  await expect(score).toHaveText("0");
+  await pick.click();
+  await expect(score).toHaveText("1");
+  expect(count(requests, previewPath)).toBe(1);
+  expect(count(requests, "/play")).toBe(1);
+});
+
 for (const width of [390, 1280]) {
   test(`GB-09 and GB-10 repeat the failed playtest action at ${width}px`, async ({ browser }, testInfo) => {
     const context = await browser.newContext({
