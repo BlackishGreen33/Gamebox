@@ -79,6 +79,7 @@ jobs:
       - run: pnpm db:push
         env:
           DATABASE_URL_UNPOOLED: postgresql://gamebox:gamebox@127.0.0.1:5432/gamebox
+      - run: go mod download
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm test:e2e
         env:
