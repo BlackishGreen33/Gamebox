@@ -36,12 +36,30 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
 
+  go:
+    name: Go format, vet, and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.x"
+          cache: false
+      - run: test -z "$(gofmt -l src/server src/app/api)"
+      - run: go vet ./src/server/...
+      - run: go test ./src/server/...
+
   build:
     name: Production build and Playwright
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.x"
+          cache: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:

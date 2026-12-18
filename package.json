@@ -21,7 +21,8 @@
     "trigger:dev": "trigger dev --env-file .env.local",
     "trigger:deploy": "trigger deploy --env-file .env.local",
     "test": "vitest run",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
+    "test:go": "go test ./src/server/...",
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm test:go",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -53,7 +54,7 @@
     "input-otp": "^1.5.0",
     "jotai": "^3.0.2",
     "lucide-react": "^1.81.0",
-    "next": "16.4.6",
+    "next": "16.5.3",
     "next-themes": "^0.4.6",
     "pg": "^8.23.1",
     "react": "19.3.1",
@@ -82,7 +83,7 @@
     "babel-plugin-react-compiler": "1.0.0",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9.39.5",
-    "eslint-config-next": "16.4.6",
+    "eslint-config-next": "16.5.3",
     "eslint-plugin-simple-import-sort": "14.0.0",
     "eslint-plugin-unused-imports": "4.4.1",
     "prettier": "^3.10.1",

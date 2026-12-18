@@ -3,7 +3,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
-  experimental: { serverActions: { bodySizeLimit: "4.25mb" } },
+  experimental: {
+    goRoutes: true,
+    serverActions: { bodySizeLimit: "4.25mb" },
+  },
   reactCompiler: true,
   serverExternalPackages: ["@daytona/sdk"],
   outputFileTracingIncludes: {

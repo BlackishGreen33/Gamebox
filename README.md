@@ -50,7 +50,7 @@
 
 | 层级            | 技术                                                           |
 | --------------- | -------------------------------------------------------------- |
-| 运行环境        | Node.js 24.x、pnpm 12.6.0                                      |
+| 运行环境        | Node.js 24.x、pnpm 12.6.0、Go 1.25.x                           |
 | Web             | Next.js 16 App Router、Turbopack、React Compiler、TypeScript   |
 | 界面            | Tailwind CSS v4、shadcn/ui                                     |
 | 预览 API 和请求 | Hono 路由、Zod 校验、Fetch API、TanStack Query                 |
@@ -63,7 +63,7 @@ TypeScript 6 和 ESLint 9 与当前 Next.js 的 lint 插件配套使用。Node.j
 
 ## 本地启动
 
-首次配置时，在项目目录用 Node.js 24.x 和 pnpm 12.6.0 安装依赖并创建本地配置。
+首次配置时，在项目目录用 Node.js 24.x 和 pnpm 12.6.0 安装依赖并创建本地配置。Next.js 开发和构建需要 Go 1.25.x 工具链。
 
 ```bash
 pnpm install --frozen-lockfile
@@ -143,13 +143,15 @@ flowchart LR
 
 ## 开发与测试
 
+`GET /api/health` 由 Next.js 原生 Go 路由处理，无需登录，返回 `{"service":"gamebox","backend":"go"}`。
+
 ```bash
 pnpm check
 pnpm exec playwright install --only-shell chromium
 pnpm test:e2e
 ```
 
-Vitest 覆盖预览路由、组织访问范围、沙箱初始文件和模型额度计算。Playwright 在 3100 端口运行构建后的应用，检查登录跳转、登录和注册页的语言切换、刷新后保留语言，以及未登录时的预览响应。测试使用独立配置，无需外部服务账号。Next.js 构建时会从 Google 获取字体。
+Vitest 覆盖预览路由、组织访问范围、沙箱初始文件和模型额度计算。`pnpm check` 同时运行 Go 单元测试。Playwright 构建并运行 Next.js，验证健康检查、匿名路由、语言偏好、工作区和试玩。测试默认使用 3100 端口，也可用 `GAMEBOX_E2E_PORT` 指定端口。测试使用独立配置，无需外部服务账号。Next.js 构建时会从 Google 获取字体。
 
 联调时，可以在自己的工作区新建游戏，回答 Agent 的问题，试玩后提交一次修改，再重新打开游戏检查对话是否保留。
 
@@ -194,6 +196,7 @@ src/
 │   ├── db/               # Drizzle 表结构和 Postgres 客户端
 │   ├── games/            # Agent 指令、工具、对话存储和游戏初始文件
 │       └── skills/       # 游戏制作 Skill 和 Blender 脚本
+├── server/               # 原生 Go 后端
 ├── trigger/              # 聊天任务和 Worker 初始化
 ├── types/                # 页面与服务端共用的数据类型
 └── utils/                # 共用工具函数
@@ -202,3 +205,5 @@ tests/                    # Vitest 测试
 public/                   # 静态资源
 trigger.config.ts         # Worker 配置
 ```
+
+Go Web 后端与 Worker 的数据和发布边界见 [后端业务约束](./src/server/BUSINESS.md)。

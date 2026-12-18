@@ -2,6 +2,20 @@ import { expect, test } from "@playwright/test";
 
 const gameId = "12345678-1234-4321-8234-123456789abc";
 
+test("Next serves native Go health alongside existing app routes", async ({ request }) => {
+  const health = await request.get("/api/health");
+  expect(health.status()).toBe(200);
+  expect(health.headers()["cache-control"]).toBe("no-store");
+  expect(await health.json()).toEqual({ service: "gamebox", backend: "go" });
+
+  const unknown = await request.get("/api/not-a-gamebox-route");
+  expect(unknown.status()).toBe(404);
+
+  const monitoring = await request.get("/monitoring", { maxRedirects: 0 });
+  expect(monitoring.status()).toBe(404);
+  expect(monitoring.headers()["content-type"]).toContain("text/html");
+});
+
 test("opening the workspace sends signed-out visitors to Gamebox sign-in", async ({ page }) => {
   await page.route("https://**/*", (route) => route.abort());
   const response = await page.goto("/");
@@ -104,4 +118,13 @@ test("sidebar writes validate their input and require an active organization", a
   });
   expect(response.status()).toBe(401);
   expect(response.headers()["cache-control"]).toBe("private, no-store");
+});
+
+test("version writes still reach the private TypeScript route", async ({ request }) => {
+  const response = await request.post(`/api/games/${gameId}/versions`, {
+    data: { action: "revoke", shareId: gameId },
+  });
+  expect(response.status()).toBe(404);
+  expect(response.headers()["cache-control"]).toBe("private, no-store");
+  expect(await response.json()).toEqual({ error: "Game not found" });
 });
