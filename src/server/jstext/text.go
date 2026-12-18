@@ -14,6 +14,10 @@ func Trim(s string) string {
 	return strings.TrimFunc(s, space)
 }
 
+func CollapseSpace(s string) string {
+	return strings.Join(strings.FieldsFunc(s, space), " ")
+}
+
 const TitleLimit = 80
 
 func Title(s string) string {

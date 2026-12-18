@@ -22,15 +22,16 @@ export async function goWeb(
   const origin = webOrigin();
   const destination = new URL(path, origin);
   if (destination.origin !== origin) throw new Error("Invalid Go route");
+  const multipart = request?.body instanceof FormData ? request.body : undefined;
   return fetch(destination, {
     cache: "no-store",
     redirect: "error",
     headers: {
       ...(jwt && { authorization: `Bearer ${jwt}` }),
-      ...(request && { "content-type": "application/json" }),
+      ...(request && !multipart && { "content-type": "application/json" }),
     },
     method: request?.method ?? "GET",
-    body: request ? JSON.stringify(request.body) : undefined,
+    body: multipart ?? (request ? JSON.stringify(request.body) : undefined),
   });
 }
 

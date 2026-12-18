@@ -62,6 +62,14 @@ test("Next and Go replay accepted turns, retain stops, and query only the author
   let abortedOutput = false;
   const trigger = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", origin);
+    if (
+      !url.pathname.includes(gameA) &&
+      !["/api/v3/runs/run_demo", "/api/v1/auth/public-tokens"].includes(url.pathname)
+    ) {
+      res.statusCode = 404;
+      res.end("{}");
+      return;
+    }
     const after = url.searchParams.get("afterEventId");
     requests.push({ path: url.pathname, branch: req.headers["x-trigger-branch"], after });
     res.setHeader("content-type", "application/json");
@@ -252,7 +260,12 @@ test("Next and Go replay accepted turns, retain stops, and query only the author
     await expect(page.getByText("The lanterns are blue.", { exact: true })).toHaveCount(1);
     await expect(page.getByText("Build Lantern Walk", { exact: true })).toHaveCount(1);
   } finally {
-    if (trigger.listening) await promisify(trigger.close.bind(trigger))();
+    await page.close();
+    if (trigger.listening) {
+      const closed = promisify(trigger.close.bind(trigger))();
+      trigger.closeAllConnections();
+      await closed;
+    }
     await fixture.clean();
   }
 });

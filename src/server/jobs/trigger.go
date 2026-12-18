@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -73,6 +74,26 @@ func (t Trigger) Session(ctx context.Context, id string) (*Session, error) {
 		return nil, nil
 	}
 	return &session, err
+}
+
+func (t Trigger) EndSession(ctx context.Context, id string) {
+	session, err := t.Session(ctx, id)
+	if err != nil {
+		slog.WarnContext(ctx, "Could not retrieve game session for deletion", "gameID", id)
+		return
+	}
+	if session == nil {
+		return
+	}
+	if session.CurrentRunID != "" {
+		if err := t.request(ctx, http.MethodPost, "/api/v2/runs/"+url.PathEscape(session.CurrentRunID)+"/cancel", nil, nil); err != nil {
+			slog.WarnContext(ctx, "Could not cancel game run for deletion", "gameID", id)
+		}
+	}
+	if err := t.request(ctx, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(id)+"/close",
+		map[string]string{"reason": "game deleted"}, nil); err != nil {
+		slog.WarnContext(ctx, "Could not close game session for deletion", "gameID", id)
+	}
 }
 
 type Run struct {

@@ -1,9 +1,7 @@
 import { createHash } from "node:crypto";
 
-import type { Sandbox } from "@daytona/sdk/v0";
 import { z } from "zod";
 
-import { GAME_DIR } from "@/libs/daytona/utils";
 import { MAX_GAME_ASSET_BYTES, MAX_GAME_TRIANGLES } from "@/libs/games/chat-options";
 
 const GLB_HEADER_BYTES = 20;
@@ -158,10 +156,4 @@ export async function readGameAsset(file: File) {
     .slice(0, 56);
   const digest = createHash("sha256").update(bytes).digest("hex").slice(0, 20);
   return { path: `assets/${name || "model"}-${digest}.${extension}`, bytes };
-}
-
-export async function saveGameAsset(sandbox: Sandbox, asset: Awaited<ReturnType<typeof readGameAsset>>) {
-  const result = await sandbox.process.executeCommand(`mkdir -p '${GAME_DIR}/assets'`, undefined, undefined, 15);
-  if (result.exitCode !== 0) throw new Error("Could not prepare the game asset directory");
-  await sandbox.fs.uploadFile(asset.bytes, `${GAME_DIR}/${asset.path}`, 45);
 }

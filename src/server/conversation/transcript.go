@@ -18,8 +18,8 @@ var (
 )
 
 type Reference struct {
-	GameID    string
-	MessageID string
+	GameID    string `json:"gameId"`
+	MessageID string `json:"messageId,omitempty"`
 }
 
 type History struct {

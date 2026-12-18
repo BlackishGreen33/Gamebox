@@ -26,6 +26,21 @@ func (input referenceInput) parse() (conversation.Reference, bool) {
 	return conversation.Reference{GameID: strings.ToLower(input.GameID), MessageID: cutoff}, true
 }
 
+func parseReferences(input []referenceInput) ([]conversation.Reference, bool) {
+	if len(input) > conversation.MaxReferences {
+		return nil, false
+	}
+	references := make([]conversation.Reference, 0, len(input))
+	for _, value := range input {
+		ref, valid := value.parse()
+		if !valid {
+			return nil, false
+		}
+		references = append(references, ref)
+	}
+	return references, true
+}
+
 func (a *App) conversation(w http.ResponseWriter, r *http.Request) {
 	session, ok := mutationSession(w, r)
 	if !ok {
@@ -76,14 +91,10 @@ func (a *App) conversation(w http.ResponseWriter, r *http.Request) {
 			httpjson.Error(w, http.StatusBadRequest, "Invalid conversation references")
 			return
 		}
-		references := make([]conversation.Reference, 0, len(input.References))
-		for _, value := range input.References {
-			ref, valid := value.parse()
-			if !valid {
-				httpjson.Error(w, http.StatusBadRequest, "Invalid conversation reference")
-				return
-			}
-			references = append(references, ref)
+		references, valid := parseReferences(input.References)
+		if !valid {
+			httpjson.Error(w, http.StatusBadRequest, "Invalid conversation reference")
+			return
 		}
 		var contextText *string
 		contextText, err = a.store.ReferenceContext(ctx, orgID, input.GameID, references)

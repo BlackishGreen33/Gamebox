@@ -9,6 +9,7 @@ import (
 
 	"gamebox/src/server/auth"
 	"gamebox/src/server/billing"
+	"gamebox/src/server/daytona"
 	"gamebox/src/server/httpjson"
 	"gamebox/src/server/jobs"
 	"gamebox/src/server/store"
@@ -24,11 +25,14 @@ type App struct {
 	verify  auth.Verifier
 	billing billing.Credits
 	trigger jobs.Trigger
+	daytona daytona.Client
 }
 
 func Handler() http.Handler {
 	data, _ := store.Open(os.Getenv("DATABASE_URL"))
-	return (&App{store: data, verify: auth.FromEnv(), billing: billing.New(data), trigger: jobs.FromEnv()}).handler()
+	return (&App{
+		store: data, verify: auth.FromEnv(), billing: billing.New(data), trigger: jobs.FromEnv(), daytona: daytona.FromEnv(),
+	}).handler()
 }
 
 func (a *App) handler() http.Handler {
@@ -48,6 +52,9 @@ func (a *App) handler() http.Handler {
 	mux.Handle("POST /api/credits", a.verify.Wrap(a.credits))
 	mux.Handle("POST /api/games/{id}/session-access", a.verify.Wrap(a.chatSessionAccess))
 	mux.Handle("GET /api/games/{id}/chat", a.verify.Wrap(a.recoverChat))
+	mux.Handle("POST /api/games", a.verify.Wrap(a.createGame))
+	mux.Handle("POST /api/games/{id}/assets", a.verify.Wrap(a.uploadAsset))
+	mux.Handle("DELETE /api/games/{id}", a.verify.Wrap(a.deleteGame))
 	return mux
 }
 

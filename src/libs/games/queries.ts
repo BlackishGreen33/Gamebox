@@ -5,17 +5,7 @@ import { and, eq } from "drizzle-orm";
 import type { SelectedFields } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
-import { db, gameProjects, games } from "@/libs/db";
-
-export async function findProjectInOrganization(id: string, orgId: string) {
-  if (!uuid.safeParse(id).success) return;
-  const [project] = await db
-    .select({ id: gameProjects.id, title: gameProjects.title })
-    .from(gameProjects)
-    .where(and(eq(gameProjects.id, id), eq(gameProjects.orgId, orgId)))
-    .limit(1);
-  return project;
-}
+import { db, games } from "@/libs/db";
 
 // Postgres rejects a malformed uuid with an error rather than an empty result,
 // so bad ids from the URL are filtered out before they reach the query.

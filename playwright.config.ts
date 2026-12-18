@@ -46,6 +46,7 @@ export default defineConfig({
       DATABASE_URL: isolatedDatabase ?? "postgresql://gamebox:gamebox@127.0.0.1:1/gamebox",
       DATABASE_URL_UNPOOLED: isolatedDatabase ?? "postgresql://gamebox:gamebox@127.0.0.1:1/gamebox",
       DAYTONA_API_KEY: "fixture",
+      DAYTONA_API_URL: `http://127.0.0.1:${Number(port) + 3}/api`,
       CLERK_API_URL: `http://127.0.0.1:${Number(port) + 1}/v1`,
       TRIGGER_API_URL: `http://127.0.0.1:${Number(port) + 2}`,
       TRIGGER_SECRET_KEY: "tr_dev_test",

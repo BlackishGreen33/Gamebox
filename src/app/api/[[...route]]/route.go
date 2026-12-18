@@ -19,3 +19,7 @@ func PATCH(w http.ResponseWriter, r *http.Request) {
 func POST(w http.ResponseWriter, r *http.Request) {
 	handler.ServeHTTP(w, r)
 }
+
+func DELETE(w http.ResponseWriter, r *http.Request) {
+	handler.ServeHTTP(w, r)
+}
