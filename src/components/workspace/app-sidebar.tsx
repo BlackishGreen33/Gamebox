@@ -194,7 +194,7 @@ export function MobileSidebarTrigger({ className }: { className?: string }) {
   const { messages } = useI18n();
   return (
     <ActionTooltip label={messages.sidebar.toggle}>
-      <SidebarTrigger aria-label={messages.sidebar.toggle} className={cn("size-10 shrink-0 md:hidden", className)} />
+      <SidebarTrigger aria-label={messages.sidebar.toggle} className={cn("size-11 shrink-0 md:hidden", className)} />
     </ActionTooltip>
   );
 }
@@ -264,9 +264,9 @@ export function AppSidebar({
 function LoadingConversations() {
   return (
     <SidebarGroup aria-busy="true" className="gap-3 px-4 group-data-[collapsible=icon]:hidden">
-      <Skeleton className="h-4 w-2/3 motion-reduce:animate-none" />
-      <Skeleton className="h-4 w-1/2 motion-reduce:animate-none" />
-      <Skeleton className="h-4 w-3/4 motion-reduce:animate-none" />
+      <Skeleton className="h-4 w-2/3 bg-sidebar-accent motion-reduce:animate-none" />
+      <Skeleton className="h-4 w-1/2 bg-sidebar-accent motion-reduce:animate-none" />
+      <Skeleton className="h-4 w-3/4 bg-sidebar-accent motion-reduce:animate-none" />
     </SidebarGroup>
   );
 }
@@ -328,7 +328,7 @@ function ConversationGroups({
             <SidebarMenuItem key={game.id}>
               <SidebarMenuButton
                 isActive={pathname === href}
-                className="pointer-coarse:min-h-11 pointer-coarse:pr-12!"
+                className="pr-10! pointer-coarse:min-h-11 pointer-coarse:pr-12!"
                 render={
                   <WorkspaceLink
                     href={href}
@@ -341,7 +341,7 @@ function ConversationGroups({
                   <span
                     role="img"
                     aria-label={conversations.unread}
-                    className="size-1.5 shrink-0 rounded-full bg-primary"
+                    className="size-1.5 shrink-0 rounded-full bg-sidebar-primary"
                   />
                 )}
                 <span className={cn(game.unread && "font-medium")}>{game.title}</span>
@@ -386,16 +386,16 @@ function ConversationGroups({
                     <Collapsible defaultOpen>
                       <SidebarMenuButton
                         render={<CollapsibleTrigger />}
-                        className="group/project pr-14! pointer-coarse:min-h-11 pointer-coarse:pr-24!"
+                        className="group/project pr-20! pointer-coarse:min-h-11 pointer-coarse:pr-24!"
                       >
-                        <ChevronRightIcon className="size-3! text-muted-foreground group-data-panel-open/project:rotate-90 motion-safe:transition-transform" />
+                        <ChevronRightIcon className="size-3! text-sidebar-foreground/85 group-data-panel-open/project:rotate-90 motion-safe:transition-transform" />
                         {project.pinned ? <PinIcon aria-hidden /> : <FolderIcon aria-hidden />}
                         <span>{project.title}</span>
                       </SidebarMenuButton>
                       <ActionTooltip label={newChatLabel}>
                         <SidebarMenuAction
                           showOnHover
-                          className="right-7 pointer-coarse:right-12"
+                          className="right-9 pointer-coarse:right-12"
                           render={<NewChatLink projectId={project.id} navigate={navigate} />}
                           aria-label={newChatLabel}
                         >
@@ -505,12 +505,12 @@ function WorkspaceSidebar({
   return (
     <>
       <Sidebar collapsible="icon" mobileTitle={sidebar.title} mobileDescription={sidebar.description} {...props}>
-        <SidebarHeader className="h-14 flex-row items-center justify-between px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2">
+        <SidebarHeader className="h-14 flex-row items-center justify-between border-b border-sidebar-border px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2">
           <WorkspaceLink
             href="/"
             prefetchOnIntent={pathname !== "/"}
             onNavigate={followLink("/")}
-            className="flex items-center gap-2 group-data-[collapsible=icon]:hidden"
+            className="flex min-h-10 items-center gap-2 rounded-lg px-1 group-data-[collapsible=icon]:hidden focus-visible:outline-2 focus-visible:outline-sidebar-ring"
           >
             <GameboxLogo className="size-5.5" />
             <span className="font-logo text-base">Gamebox</span>
@@ -518,12 +518,12 @@ function WorkspaceSidebar({
           <ActionTooltip label={isMobile ? messages.close : sidebar.toggle} side="right">
             <SidebarTrigger
               aria-label={isMobile ? messages.close : sidebar.toggle}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              className="size-10 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:border-sidebar-ring focus-visible:ring-sidebar-ring aria-expanded:bg-sidebar-accent aria-expanded:text-sidebar-accent-foreground pointer-coarse:size-11"
             />
           </ActionTooltip>
         </SidebarHeader>
         <SidebarContent>
-          <SidebarGroup className="pt-0">
+          <SidebarGroup>
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
@@ -557,7 +557,7 @@ function WorkspaceSidebar({
             />
           </Suspense>
         </SidebarContent>
-        <SidebarFooter className="border-t border-border/60 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <SidebarFooter className="border-t border-sidebar-border pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <SidebarMenu>
             {credits && (
               <SidebarMenuItem>

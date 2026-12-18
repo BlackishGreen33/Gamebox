@@ -142,7 +142,7 @@ export function GameChat({
 
   return (
     <div ref={workspace} className="flex h-dvh min-w-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 md:px-5">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-card px-4 md:px-6">
         <div className="flex min-w-0 items-center gap-1.5">
           <MobileSidebarTrigger />
           <h1 className="truncate font-heading text-sm font-semibold sm:text-base" title={title}>
@@ -184,7 +184,7 @@ export function GameChat({
         </div>
       </header>
       {!canSplit && available && (
-        <div className="border-b border-border/70 px-4 py-2">
+        <div className="border-b bg-card px-4 py-2">
           <ToggleGroup
             aria-label={preview.viewLabel}
             value={[view]}

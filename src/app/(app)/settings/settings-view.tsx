@@ -18,7 +18,7 @@ export function SettingsView({ modelId, blenderConfigured }: { modelId?: string;
 
   return (
     <div className="min-h-dvh">
-      <header className="flex h-14 items-center gap-1.5 border-b border-border/70 px-3 md:px-6">
+      <header className="flex h-14 items-center gap-1.5 border-b bg-card px-4 md:px-6">
         <MobileSidebarTrigger />
         <h1 className="font-heading text-base font-semibold">{settings.title}</h1>
       </header>
@@ -27,11 +27,11 @@ export function SettingsView({ modelId, blenderConfigured }: { modelId?: string;
           <h2 id="appearance-settings" className="mb-2 text-sm font-semibold">
             {settings.appearance}
           </h2>
-          <dl className="divide-y divide-border/70 rounded-xl border bg-card/60">
+          <dl className="divide-y divide-border/70 rounded-xl border bg-card">
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
               <dt className="text-sm">{messages.language}</dt>
               <dd>
-                <LanguageSelector className="min-h-9 pointer-coarse:min-h-11" />
+                <LanguageSelector className="min-h-10 pointer-coarse:min-h-11" />
               </dd>
             </div>
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
@@ -44,7 +44,7 @@ export function SettingsView({ modelId, blenderConfigured }: { modelId?: string;
                     if (next !== null) setTheme(next);
                   }}
                 >
-                  <SelectTrigger aria-label={settings.theme} className="min-h-9 pointer-coarse:min-h-11">
+                  <SelectTrigger aria-label={settings.theme} className="min-h-10 pointer-coarse:min-h-11">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent align="end" alignItemWithTrigger={false}>
@@ -65,7 +65,7 @@ export function SettingsView({ modelId, blenderConfigured }: { modelId?: string;
           <h2 id="agent-settings" className="mb-2 text-sm font-semibold">
             {settings.agent}
           </h2>
-          <dl className="divide-y divide-border/70 rounded-xl border bg-card/60">
+          <dl className="divide-y divide-border/70 rounded-xl border bg-card">
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
               <dt className="text-sm">{settings.defaultMode}</dt>
               <dd>
@@ -76,7 +76,7 @@ export function SettingsView({ modelId, blenderConfigured }: { modelId?: string;
                     if (next !== null) setMode(next);
                   }}
                 >
-                  <SelectTrigger aria-label={settings.defaultMode} className="min-h-9 pointer-coarse:min-h-11">
+                  <SelectTrigger aria-label={settings.defaultMode} className="min-h-10 pointer-coarse:min-h-11">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent align="end" alignItemWithTrigger={false}>
@@ -109,7 +109,7 @@ export function SettingsView({ modelId, blenderConfigured }: { modelId?: string;
           <h2 id="workspace-settings" className="mb-2 text-sm font-semibold">
             {settings.workspace}
           </h2>
-          <dl className="divide-y divide-border/70 rounded-xl border bg-card/60">
+          <dl className="divide-y divide-border/70 rounded-xl border bg-card">
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
               <dt className="text-sm">{settings.organization}</dt>
               <dd className="max-w-full min-w-0">

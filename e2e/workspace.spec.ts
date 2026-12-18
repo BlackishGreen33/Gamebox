@@ -355,6 +355,40 @@ test("GB-05 gives a conversation with no game the entire work area at six widths
   expect(count(requests, previewPath)).toBe(0);
 });
 
+test("workbench search and mobile navigation return focus without submitting a composing draft", async ({ page }) => {
+  const tw = copy["zh-TW"];
+  const requests = await mountWorkspace(page, { locale: "zh-TW" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(workspaceOrigin);
+  await prompt(page).fill("先保留這個草稿");
+  await prompt(page).dispatchEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true });
+  await expect(prompt(page)).toBeFocused();
+  expect(count(requests, "/fixture/action/createGame")).toBe(0);
+
+  const search = page.getByRole("dialog", { name: tw.sidebar.search });
+  await page.keyboard.press("Control+k");
+  await expect(search.getByRole("combobox")).toBeFocused();
+  const box = (await search.boundingBox())!;
+  expect(box.x + box.width / 2).toBeCloseTo(720);
+  expect(box.y + box.height / 2).toBeCloseTo(500);
+  await page.keyboard.press("Escape");
+  await expect(prompt(page)).toBeFocused();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const toggle = page.getByRole("button", { name: tw.sidebar.toggle, exact: true });
+  await expect(toggle).toHaveAttribute("aria-haspopup", "dialog");
+  await toggle.press("Enter");
+  const drawer = page.getByRole("dialog", { name: tw.sidebar.title, exact: true });
+  await expect(drawer).toBeVisible();
+  await expect(drawer).toHaveCSS("transition-duration", "0s");
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(prompt(page)).toHaveValue("先保留這個草稿");
+  await page.locator("html").evaluate((element) => (element.style.fontSize = "125%"));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
 test("GB-05 resizes across the game iframe without interrupting play", async ({ page }) => {
   const requests = await mountWorkspace(page, { messages: [user, assistant], hasPreview: true }, (route, url) => {
     if (url.pathname === previewPath) return previewResponse(route, version1, "/play");
@@ -438,9 +472,14 @@ test("GB-05 resizes across the game iframe without interrupting play", async ({ 
   await expect(score).toBeHidden();
   await page.getByRole("button", { name: en.preview.open, exact: true }).click();
   await expect(score).toBeVisible();
-  await page.setViewportSize({ width: 820, height: 850 });
+  const availableWidth = () => page.locator('[data-slot="sidebar-inset"]').evaluate((node) => node.clientWidth);
+  await page.setViewportSize({ width: 1055, height: 850 });
+  await expect.poll(availableWidth).toBe(799);
   await expect(grip).toBeHidden();
   await expect(score).toHaveText("0");
+  await page.setViewportSize({ width: 1056, height: 850 });
+  await expect.poll(availableWidth).toBe(800);
+  await expect(grip).toBeVisible();
   await pick.click();
   await expect(score).toHaveText("1");
   expect(count(requests, previewPath)).toBe(1);

@@ -77,7 +77,7 @@ export function ConversationSearch({
       ref={dialogRef}
       aria-labelledby={titleId}
       closedby="any"
-      className="fixed top-[min(24%,10rem)] mx-auto my-0 w-[calc(100%-2rem)] max-w-md rounded-xl bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10 backdrop:bg-black/10"
+      className="fixed inset-0 m-auto h-fit max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl bg-popover text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop:bg-black/20"
       onClose={(event) => {
         if (!event.currentTarget.open) setQuery("");
       }}
@@ -142,7 +142,7 @@ export function DrawerConversationSearch({
       <DialogContent
         closeLabel={close}
         initialFocus={input}
-        className="top-[min(24%,10rem)] translate-y-0 gap-2 p-2 motion-reduce:animate-none [&>[data-slot=dialog-close]]:pointer-coarse:min-h-11 [&>[data-slot=dialog-close]]:pointer-coarse:min-w-11"
+        className="max-h-[calc(100%-2rem)] gap-2 overflow-y-auto p-2 sm:max-w-md"
       >
         <DialogTitle className="px-2 pt-3 pr-10 pb-1">{sidebar.search}</DialogTitle>
         {open && (
@@ -207,9 +207,9 @@ function SearchResults({ data, onSelect }: SearchProps) {
             <MessageSquareIcon aria-hidden className="mt-0.5 shrink-0" />
             <span className="min-w-0 wrap-anywhere">
               <span className="block">{title}</span>
-              <span className="block text-xs text-muted-foreground">
-                {project}
-                {archived && ` · ${conversations.archived}`}
+              <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                <span>{project}</span>
+                {archived && <span>{conversations.archived}</span>}
               </span>
             </span>
           </CommandItem>
