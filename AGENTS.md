@@ -8,28 +8,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# Database schema changes
+# Gamebox 工程指引
 
-This project is in active development. There is no production data and no
-backwards compatibility to preserve.
+- 工作区界面、主题和交互见 [DESIGN.md](./DESIGN.md)。Web API 入口、权限、数据所有权和 Worker 边界见 [后端业务约束](./src/server/BUSINESS.md)。启动、检查和发布见 [README](./README.md)。
+- Web 通过 Next.js 原生 Go 路由操作现有 Neon schema。正式 Trigger.dev Development 分支和阿里云 Worker 的发布方式以 [README 部署](./README.md#部署) 为准。正式数据、队列、凭证和服务变更需要用户明确授权。
 
-**Never run `drizzle-kit migrate` or `drizzle-kit generate`.** Do not create
-migration files, and do not add a `db:migrate` or `db:generate` script.
+## 数据库
 
-Apply schema changes by editing `src/libs/db/schema.ts` and running:
-
-```bash
-pnpm db:push
-```
-
-`db:push` diffs the schema against the database and applies the change
-directly. If a change is destructive, Drizzle Kit will prompt — accept it and
-move on; losing dev data is fine.
-
-When a change replaces a table outright (drop one, add another), `db:push`
-cannot tell a new table from a rename and stops on an interactive prompt that
-needs a TTY. Drop the obsolete table first, then push — that removes the
-ambiguity and push runs unattended.
+`src/libs/db/schema.ts` 定义 Web 和 Worker 共用的表结构。开发或测试需要初始化时，确认数据库连接指向本地或获准的隔离数据库，再运行 `pnpm db:push`。有破坏性提示时先核对操作和影响。项目目前使用 schema 定义和隔离库检查，未建立 `drizzle-kit migrate` 或 `drizzle-kit generate` 流程。
 
 <!-- TRIGGER.DEV SKILLS START -->
 ## Trigger.dev agent skills

@@ -1,5 +1,7 @@
 # Web 后端与 Worker 的业务约束
 
+`src/app/api/[[...route]]/route.go` 是唯一 Web API 入口，`src/server/api` 分配路由，`src/server/store` 通过 pgx 读写现有 Neon schema。页面和 Server Action 请求 Go，然后展示、刷新或导航。仅会话启动和签发需要在 Go 授权后额外调用 Node SDK。Worker 仍用现有 Drizzle schema 保存消息、沙箱关系和账本。`pnpm db:push` 用于本地隔离数据库。
+
 ## 请求身份
 
 Clerk `src/proxy.ts` 继续处理 Next.js 的会话入口。受保护的 Go 路由以同源请求的 `__session` cookie 或服务端转送的 Bearer JWT 为凭据。Go 在读写业务数据前，使用指定 Clerk 实例的 JWKS 校验签名、签发方、有效期和允许的会话来源，并从已验证的会话读取用户及当前组织。组织写入还校验请求来源。各路由按现有契约处理未登录、缺当前组织和资源不可见的情况。[Clerk 会话验证](https://clerk.com/docs/guides/sessions/verifying) · [JWT 校验要求](https://clerk.com/docs/guides/sessions/manual-jwt-verification)
@@ -14,4 +16,4 @@ TypeScript `game-chat` Worker 读取原会话，负责模型、工具、事件�
 
 ## 沙箱与预览
 
-游戏文件和发布版本沿用现有 Daytona 沙箱。Web 预览会在确认游戏归属后取得签名 URL，公开试玩使用独立的分享 ID。附件、编辑与版本操作共用写入租约，删除先结束会话及清理沙箱，保留部分失败后的重试路径。后续 Go 迁移可用 Daytona Go SDK 的沙箱、文件、进程和签名能力对照现有 TypeScript 的行为。[Daytona Go SDK](https://www.daytona.io/docs/en/go-sdk/daytona/)
+Go 调用 Daytona v0 API 和 toolbox。私有预览先检查组织访问权，再启动沙箱并签发 3000 端口地址。公开试玩通过独立的分享 ID 检查固定副本，只从 3001 的公开目录提供文件。附件、Worker 编辑和版本操作共用 `game-versions.py` 的写入租约。删除先结束会话与运行，再清理沙箱和数据行，部分失败后可按原游戏重试。Go 的嵌入资产用于 Web，Worker 继续从自己的发布目录读取模板和版本脚本。发布方式见 [README 部署约定](../../README.md#部署)。

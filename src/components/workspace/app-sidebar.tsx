@@ -61,6 +61,7 @@ import {
 } from "@/components/workspace/conversation-search";
 import { GameMenu } from "@/components/workspace/game-menu";
 import { NameDialog } from "@/components/workspace/name-dialog";
+import { ProjectGuide } from "@/components/workspace/project-guide";
 import { ProjectMenu } from "@/components/workspace/project-menu";
 import { useI18n } from "@/i18n/context";
 import { formatCredits } from "@/libs/billing/format";
@@ -559,6 +560,7 @@ function WorkspaceSidebar({
         </SidebarContent>
         <SidebarFooter className="border-t border-sidebar-border pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <SidebarMenu>
+            <ProjectGuide />
             {credits && (
               <SidebarMenuItem>
                 <SidebarMenuButton

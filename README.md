@@ -53,13 +53,15 @@
 | 运行环境        | Node.js 24.x、pnpm 12.6.0、Go 1.25.x                           |
 | Web             | Next.js 16 App Router、Turbopack、React Compiler、TypeScript   |
 | 界面            | Tailwind CSS v4、shadcn/ui                                     |
-| 预览 API 和请求 | Hono 路由、Zod 校验、Fetch API、TanStack Query                 |
+| 后端与 Web 请求 | Next.js 原生 Go 路由、pgx、Fetch API、TanStack Query             |
 | 客户端偏好      | Jotai、next-themes                                            |
 | Agent 和试玩    | Trigger.dev、AI SDK、兼容 OpenAI 的模型服务、Daytona、three.js |
-| 数据和身份      | Neon Postgres、Drizzle ORM、Clerk Organizations                |
+| 数据和身份      | Neon Postgres、Clerk Organizations、Worker 与 schema 使用 Drizzle |
 | 监控和测试      | Sentry、Vitest、Playwright                                     |
 
 TypeScript 6 和 ESLint 9 与当前 Next.js 的 lint 插件配套使用。Node.js 类型声明与 24.x 运行时一致。
+
+工作区侧栏的「项目说明」有架构、对话记忆、跨对话引用和试玩流程。项目使用既有的 shadcn/ui 组件、Base UI 无障碍基础和 Lucide 图标。游戏模板从 CDN 加载 Three.js。 [界面规范](./DESIGN.md) · [Three.js 许可证](https://github.com/mrdoob/three.js/blob/dev/LICENSE)
 
 ## 本地启动
 
@@ -128,19 +130,25 @@ Worker 启动时加载[浏览器游戏制作 Skill](./src/libs/games/skills/buil
 
 ```mermaid
 flowchart LR
-    Web["Next.js 对话界面与服务端"] <-->|"会话、消息与事件流"| Trigger["Trigger.dev Development · gamebox-vercel"]
+    Web["Vercel Web · Next.js 工作区"] --> API["route.go → Go Web API"]
+    Web --> Node["Node Server Actions · Trigger Chat SDK"]
+    Node -->|"向 Go 校验授权"| API
+    Node -->|"建立会话、签发令牌"| Trigger["Trigger.dev Development · gamebox-vercel"]
+    Web <-->|"消息与事件流"| Trigger
+    API -->|"恢复回合"| Trigger
+    API --> Auth["Clerk · 当前用户与组织"]
+    API --> DB[("Neon Postgres")]
     Trigger <-->|"领取任务与回传结果"| Worker["阿里云服务器 · game-chat"]
     Worker <-->|"生成回复和调用工具"| Model["AI SDK 调用配置的模型"]
-    Worker <-->|"读写消息和流游标"| DB[("Neon Postgres")]
+    Worker <-->|"读写消息、流游标和账本"| DB
     Worker -->|"读写游戏文件"| Daytona["Daytona 沙箱"]
-    Web -->|"请求试玩"| API["Hono 路由"]
-    API -->|"启动服务器并签发链接"| Daytona
+    API -->|"附件、预览及版本"| Daytona
     Daytona -->|"运行游戏"| Preview["浏览器预览"]
 ```
 
 ## 预览 API
 
-`GET /api/games/:id/preview` 为当前组织中有权访问的游戏返回 `{ "url": "…" }`。游戏不存在、无权访问或 ID 无效时返回 `404`。沙箱尚未创建时返回 `409`。预览启动失败时返回 `500`。试玩链接有有效期，响应带有 `Cache-Control: private, no-store`。
+`GET /api/games/:id/preview` 为当前组织中有权访问的游戏返回 `{ "url": "…" }`，版本状态可用时同时返回 `versions`。游戏不存在、无权访问或 ID 无效时返回 `404`。沙箱尚未创建时返回 `409`。预览启动失败时返回 `500`。试玩链接有有效期，响应带有 `Cache-Control: private, no-store`。`POST /api/games/:id/versions` 确认、恢复、发布或撤销版本。文字快照从 `/share/:id` 阅读，固定可玩副本从 `/play/:gameId/:shareId` 打开。
 
 ## 开发与测试
 
@@ -152,7 +160,7 @@ pnpm exec playwright install --only-shell chromium
 pnpm test:e2e
 ```
 
-Vitest 覆盖预览路由、组织访问范围、沙箱初始文件和模型额度计算。`pnpm check` 同时运行 Go 单元测试。Playwright 构建并运行 Next.js，验证健康检查、匿名路由、语言偏好、工作区和试玩。测试默认使用 3100 端口，也可用 `GAMEBOX_E2E_PORT` 指定端口。测试使用独立配置，无需外部服务账号。Next.js 构建时会从 Google 获取字体。
+Vitest 验证版本脚本、沙箱模板和模型额度计算，`pnpm check` 同时运行 Go 单元测试。Playwright 构建并运行 Next.js，验证健康检查、匿名路由、语言偏好、工作区和试玩。测试默认使用 3100 端口，可用 `GAMEBOX_E2E_PORT` 指定端口。设置 `GAMEBOX_E2E_DATABASE_URL` 为带现有 schema 的 `127.0.0.1` 隔离 PostgreSQL 后，额外运行组织权限、Go 数据读写、会话恢复和沙箱生命周期测试。需要初始化时，确认两个 `DATABASE_URL` 均指向隔离库后执行 `pnpm db:push`。Next.js 构建时会从 Google 获取字体。
 
 联调时，可以在自己的工作区新建游戏，回答 Agent 的问题，试玩后提交一次修改，再重新打开游戏检查对话是否保留。
 

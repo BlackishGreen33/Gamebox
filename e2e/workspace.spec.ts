@@ -389,6 +389,66 @@ test("workbench search and mobile navigation return focus without submitting a c
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test("the project guide keeps the current draft and game instance when closed", async ({ page }) => {
+  const requests = await mountWorkspace(page, { messages: [user, assistant], hasPreview: true }, (route, url) => {
+    if (url.pathname === previewPath) return previewResponse(route, version1, "/play");
+    return mockGame(route, url);
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(workspaceOrigin + gamePath);
+  const frame = iframe(page);
+  await frame.getByRole("button", { name: "Start", exact: true }).click();
+  await frame.getByRole("button", { name: "Pick up" }).click();
+  await prompt(page).fill("A draft for the next turn");
+  const previousRequests = requests.slice();
+
+  const trigger = page.getByRole("button", { name: en.projectGuide.title, exact: true });
+  await trigger.press("Enter");
+  const guide = page.getByRole("dialog", { name: en.projectGuide.title });
+  await expect(guide.getByText("Vercel Web", { exact: true })).toBeVisible();
+  await expect(guide.getByText("Trigger.dev Development", { exact: true })).toBeVisible();
+  await expect(guide.getByText("Alibaba Cloud Worker", { exact: true })).toBeVisible();
+  await expect(guide.getByText(en.projectGuide.references)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(guide).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(prompt(page)).toHaveValue("A draft for the next turn");
+  await expect(frame.locator("output")).toHaveText("1");
+  expect(requests).toEqual(previousRequests);
+});
+
+for (const locale of ["zh-CN", "zh-TW"] as const) {
+  test(`the mobile project guide is available in ${locale}`, async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    try {
+      const page = await context.newPage();
+      const messages = copy[locale];
+      await mountWorkspace(page, { locale });
+      await page.goto(workspaceOrigin);
+      const sidebar = page.getByRole("button", { name: messages.sidebar.toggle, exact: true });
+      await sidebar.tap();
+      const trigger = page.getByRole("button", { name: messages.projectGuide.title, exact: true });
+      expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await trigger.tap();
+      const guide = page.getByRole("dialog", { name: messages.projectGuide.title });
+      await expect(guide.getByText(messages.projectGuide.workerTitle, { exact: true })).toBeVisible();
+      await expect(guide.getByText(messages.projectGuide.shares)).toBeVisible();
+      await guide.getByRole("button", { name: messages.close, exact: true }).tap();
+      await expect(guide).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(sidebar).toBeFocused();
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test("GB-05 resizes across the game iframe without interrupting play", async ({ page }) => {
   const requests = await mountWorkspace(page, { messages: [user, assistant], hasPreview: true }, (route, url) => {
     if (url.pathname === previewPath) return previewResponse(route, version1, "/play");

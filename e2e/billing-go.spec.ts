@@ -72,7 +72,11 @@ test("Go authorizes chat before billing and reconciles a paid month once", async
     );
     expect(await (await ledger()).json()).toEqual({ credits: "18446744093709551613" });
   } finally {
-    if (clerk.listening) await promisify(clerk.close.bind(clerk))();
+    if (clerk.listening) {
+      const closed = promisify(clerk.close.bind(clerk))();
+      clerk.closeAllConnections();
+      await closed;
+    }
     await db.query("delete from credit_ledger where org_id in ($1, $2)", [orgA, orgB]);
     await fixture.clean();
   }
