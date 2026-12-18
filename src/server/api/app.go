@@ -34,7 +34,29 @@ func (a *App) handler() http.Handler {
 		httpjson.Write(w, http.StatusOK, map[string]string{"service": "gamebox", "backend": "go"})
 	})
 	mux.Handle("PATCH /api/sidebar", a.verify.Wrap(a.sidebar))
+	mux.Handle("GET /api/workspace", a.verify.Wrap(a.workspace))
+	mux.Handle("GET /api/games/{id}", a.verify.Wrap(a.gamePage))
+	mux.Handle("PATCH /api/games/{id}", a.verify.Wrap(a.renameGame))
+	mux.Handle("POST /api/projects", a.verify.Wrap(a.organizeProject))
 	return mux
+}
+
+func private(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "private, no-store")
+}
+
+func mutationSession(w http.ResponseWriter, r *http.Request) (auth.Session, bool) {
+	private(w)
+	if crossOrigin.Check(r) != nil {
+		httpjson.Error(w, http.StatusForbidden, "Forbidden")
+		return auth.Session{}, false
+	}
+	session := auth.Current(r)
+	if session.OrgID == "" {
+		httpjson.Error(w, http.StatusUnauthorized, "Unauthorized")
+		return auth.Session{}, false
+	}
+	return session, true
 }
 
 func failed(w http.ResponseWriter, r *http.Request, message string, err error) {

@@ -183,50 +183,6 @@ export async function uploadGameAsset(gameId: string, form: FormData) {
 }
 
 /**
- * Renames a game.
- *
- * The title is the game's only editable field, and the initial length cap
- * also applies here — the sidebar and the game header both render
- * it in one line, and neither is a place to discover that a title was pasted
- * from a document.
- *
- * A blank or unchanged title is a no-op rather than an error: the dialog will
- * not submit one, so reaching this is either a direct POST or a double submit,
- * and neither wants a failure it can act on.
- */
-export async function renameGame(gameId: string, title: string) {
-  const { game, orgId } = await authorizeGame(gameId, "renameGame", { title: games.title });
-
-  const trimmed = typeof title === "string" ? truncateTitle(title.trim()) : "";
-
-  if (!trimmed || trimmed === game.title) {
-    return;
-  }
-
-  // Scoped to the org as well as the id, even though `authorizeGame` has
-  // already proved ownership: it costs an indexed comparison and makes the
-  // statement safe to read on its own.
-  await db
-    .update(games)
-    .set({ title: trimmed })
-    .where(and(eq(games.id, gameId), eq(games.orgId, orgId)));
-
-  // The title itself is not logged, for the same reason prompts are not:
-  // it is the player's words. The length is what a log would want anyway —
-  // whether people are naming games or writing sentences in the box.
-  Sentry.logger.info(Sentry.logger.fmt`Renamed game ${gameId}`, {
-    "app.action": "renameGame",
-    "game.id": gameId,
-    "organization.id": orgId,
-    "title.length": trimmed.length,
-  });
-
-  // The header on the game page and the sidebar's list are both server-rendered
-  // from the row, so this is what puts the new name on screen.
-  refresh();
-}
-
-/**
  * Deletes a game, everything Daytona is holding for it, and its chat session,
  * then returns to the home page.
  *

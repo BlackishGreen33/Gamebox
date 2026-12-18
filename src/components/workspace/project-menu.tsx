@@ -27,8 +27,8 @@ import { toast } from "@/components/ui/toast";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { NameDialog } from "@/components/workspace/name-dialog";
 import { useI18n } from "@/i18n/context";
-import { organizeProject } from "@/libs/games/organization-actions";
 import type { ProjectSidebarChange } from "@/libs/games/sidebar-change";
+import { organizeProject } from "@/libs/games/workspace-actions";
 import type { SidebarProject } from "@/types/sidebar";
 
 export function ProjectMenu({

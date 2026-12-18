@@ -36,7 +36,7 @@ async function buildWorkspace(root: string): Promise<{ script: string; css: stri
             build.onResolve(
               {
                 filter:
-                  /^(?:next\/(?:link|navigation|dynamic)|@clerk\/nextjs|@sentry\/nextjs|@trigger\.dev\/sdk\/chat|@\/libs\/games\/(?:actions|chat-actions|conversation-actions|organization-actions))$/,
+                  /^(?:next\/(?:link|navigation|dynamic)|@clerk\/nextjs|@sentry\/nextjs|@trigger\.dev\/sdk\/chat|@\/libs\/games\/(?:actions|chat-actions|conversation-actions|workspace-actions))$/,
               },
               ({ path }) =>
                 path === "next/link" || path === "next/dynamic"

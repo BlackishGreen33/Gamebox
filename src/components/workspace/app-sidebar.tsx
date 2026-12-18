@@ -65,8 +65,8 @@ import { ProjectMenu } from "@/components/workspace/project-menu";
 import { useI18n } from "@/i18n/context";
 import { formatCredits } from "@/libs/billing/format";
 import { conversationHref } from "@/libs/games/conversation-reference";
-import { organizeProject } from "@/libs/games/organization-actions";
 import type { GameChange, ProjectSidebarChange, SidebarChange } from "@/libs/games/sidebar-change";
+import { organizeProject } from "@/libs/games/workspace-actions";
 import type { SidebarGame, SidebarProject } from "@/types/sidebar";
 import { cn } from "@/utils/cn";
 

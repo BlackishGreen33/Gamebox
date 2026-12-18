@@ -67,6 +67,7 @@ TypeScript 6 和 ESLint 9 与当前 Next.js 的 lint 插件配套使用。Node.j
 
 ```bash
 pnpm install --frozen-lockfile
+go mod download
 test -f .env.local || cp .env.example .env.local
 ```
 

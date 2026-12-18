@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 
-	"gamebox/src/server/auth"
 	"gamebox/src/server/httpjson"
 	"gamebox/src/server/store"
 )
@@ -22,7 +21,7 @@ type sidebarAction struct {
 }
 
 func (a *App) sidebar(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
+	private(w)
 	var body sidebarAction
 	if !httpjson.IsJSON(r) || httpjson.Decode(w, r, &body, 64<<10) != nil {
 		httpjson.Error(w, http.StatusBadRequest, "Invalid sidebar change")
@@ -33,13 +32,8 @@ func (a *App) sidebar(w http.ResponseWriter, r *http.Request) {
 		httpjson.Error(w, http.StatusBadRequest, "Invalid sidebar change")
 		return
 	}
-	if crossOrigin.Check(r) != nil {
-		httpjson.Error(w, http.StatusForbidden, "Forbidden")
-		return
-	}
-	session := auth.Current(r)
-	if session.OrgID == "" {
-		httpjson.Error(w, http.StatusUnauthorized, "Unauthorized")
+	session, ok := mutationSession(w, r)
+	if !ok {
 		return
 	}
 	if a.store == nil {

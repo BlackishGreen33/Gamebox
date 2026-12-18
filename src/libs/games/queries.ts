@@ -1,56 +1,11 @@
 import "server-only";
 
 import { auth } from "@clerk/nextjs/server";
-import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { SelectedFields } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
-import { db, gamePreferences, gameProjectPins, gameProjects, games, gameShares } from "@/libs/db";
-import type { SidebarGame, SidebarProject } from "@/types/sidebar";
-
-/**
- * Games belonging to the caller's active organization, newest first.
- */
-export async function listGames(): Promise<SidebarGame[]> {
-  const { orgId, userId } = await auth();
-
-  // Every game is owned by an org, so without an active one there is nothing
-  // this caller is allowed to see.
-  if (!orgId || !userId) {
-    return [];
-  }
-
-  return db
-    .select({
-      id: games.id,
-      title: games.title,
-      projectId: games.projectId,
-      archived: isNotNull(games.archivedAt).mapWith(Boolean),
-      pinned: gamePreferences.pinned,
-      unread: gamePreferences.unread,
-    })
-    .from(games)
-    .leftJoin(gamePreferences, and(eq(gamePreferences.gameId, games.id), eq(gamePreferences.userId, userId)))
-    .where(eq(games.orgId, orgId))
-    .orderBy(desc(games.createdAt))
-    .then((rows) => rows.map((row) => ({ ...row, pinned: row.pinned ?? false, unread: row.unread ?? false })));
-}
-
-export async function listGameProjects(): Promise<SidebarProject[]> {
-  const { orgId, userId } = await auth();
-  if (!orgId || !userId) return [];
-
-  return db
-    .select({
-      id: gameProjects.id,
-      title: gameProjects.title,
-      pinned: isNotNull(gameProjectPins.projectId).mapWith(Boolean),
-    })
-    .from(gameProjects)
-    .leftJoin(gameProjectPins, and(eq(gameProjectPins.projectId, gameProjects.id), eq(gameProjectPins.userId, userId)))
-    .where(eq(gameProjects.orgId, orgId))
-    .orderBy(asc(gameProjects.title), asc(gameProjects.id));
-}
+import { db, gameProjects, games, gameShares } from "@/libs/db";
 
 export async function findProjectInOrganization(id: string, orgId: string) {
   if (!uuid.safeParse(id).success) return;

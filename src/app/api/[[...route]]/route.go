@@ -15,3 +15,7 @@ func GET(w http.ResponseWriter, r *http.Request) {
 func PATCH(w http.ResponseWriter, r *http.Request) {
 	handler.ServeHTTP(w, r)
 }
+
+func POST(w http.ResponseWriter, r *http.Request) {
+	handler.ServeHTTP(w, r)
+}

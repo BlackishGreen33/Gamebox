@@ -48,9 +48,10 @@ import { toast } from "@/components/ui/toast";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { NameDialog } from "@/components/workspace/name-dialog";
 import { useI18n } from "@/i18n/context";
-import { deleteGame, renameGame } from "@/libs/games/actions";
+import { deleteGame } from "@/libs/games/actions";
 import { conversationHref } from "@/libs/games/conversation-reference";
 import type { GameChange } from "@/libs/games/sidebar-change";
+import { renameGame } from "@/libs/games/workspace-actions";
 import type { SidebarGame, SidebarProject } from "@/types/sidebar";
 
 export function GameMenu({
