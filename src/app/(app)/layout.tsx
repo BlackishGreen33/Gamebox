@@ -2,8 +2,8 @@ import { auth } from "@clerk/nextjs/server";
 import { cookies } from "next/headers";
 
 import { AppSidebar } from "@/components/workspace/app-sidebar";
-import { getMeteredCreditBalance } from "@/libs/billing/ledger";
 import { getModelRates } from "@/libs/billing/pricing";
+import { getMeteredCreditBalance } from "@/libs/billing/web";
 import { getWorkspace } from "@/libs/games/workspace";
 
 import { WorkspaceProviders } from "./workspace-providers";
@@ -14,7 +14,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const workspace = userId && orgId ? getWorkspace() : Promise.resolve({ games: [], projects: [] });
   const games = workspace.then((data) => data.games);
   const projects = workspace.then((data) => data.projects);
-  const credits = getModelRates() ? getMeteredCreditBalance(orgId) : undefined;
+  const credits = userId && getModelRates() ? getMeteredCreditBalance() : undefined;
 
   return (
     <WorkspaceProviders key={JSON.stringify([userId, orgId])}>

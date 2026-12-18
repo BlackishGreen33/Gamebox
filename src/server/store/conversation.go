@@ -23,8 +23,7 @@ func (s *Store) ResolveReference(ctx context.Context, orgID string, ref conversa
 
 func (s *Store) ReferenceContext(ctx context.Context, orgID, gameID string, refs []conversation.Reference) (*string, error) {
 	if gameID != "" {
-		var available bool
-		err := s.pool.QueryRow(ctx, "select exists(select 1 from games where id = $1 and org_id = $2)", gameID, orgID).Scan(&available)
+		available, err := s.GameExists(ctx, orgID, gameID)
 		if err != nil {
 			return nil, err
 		}

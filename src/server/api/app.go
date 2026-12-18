@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"gamebox/src/server/auth"
+	"gamebox/src/server/billing"
 	"gamebox/src/server/httpjson"
 	"gamebox/src/server/store"
 )
@@ -18,13 +19,14 @@ var (
 )
 
 type App struct {
-	store  *store.Store
-	verify auth.Verifier
+	store   *store.Store
+	verify  auth.Verifier
+	billing billing.Credits
 }
 
 func Handler() http.Handler {
 	data, _ := store.Open(os.Getenv("DATABASE_URL"))
-	return (&App{store: data, verify: auth.FromEnv()}).handler()
+	return (&App{store: data, verify: auth.FromEnv(), billing: billing.New(data)}).handler()
 }
 
 func (a *App) handler() http.Handler {
@@ -40,6 +42,9 @@ func (a *App) handler() http.Handler {
 	mux.Handle("POST /api/projects", a.verify.Wrap(a.organizeProject))
 	mux.Handle("POST /api/conversations", a.verify.Wrap(a.conversation))
 	mux.HandleFunc("GET /api/conversation-shares/{id}", a.sharedConversation)
+	mux.Handle("GET /api/credits", a.verify.Wrap(a.credits))
+	mux.Handle("POST /api/credits", a.verify.Wrap(a.credits))
+	mux.Handle("POST /api/games/{id}/session-access", a.verify.Wrap(a.chatSessionAccess))
 	return mux
 }
 

@@ -2,12 +2,12 @@ import { auth } from "@clerk/nextjs/server";
 import { notFound } from "next/navigation";
 
 import { GameChat } from "@/components/chat/game-chat";
-import { getMeteredCreditBalance } from "@/libs/billing/ledger";
+import { getMeteredCreditBalance } from "@/libs/billing/web";
 import { getGamePage } from "@/libs/games/workspace";
 
 export default async function GamePage({ params }: PageProps<"/games/[id]">) {
-  const [{ orgId }, { id }] = await Promise.all([auth.protect({ unauthenticatedUrl: "/sign-in" }), params]);
-  const [game, credits] = await Promise.all([getGamePage(id), getMeteredCreditBalance(orgId)]);
+  const [, { id }] = await Promise.all([auth.protect({ unauthenticatedUrl: "/sign-in" }), params]);
+  const [game, credits] = await Promise.all([getGamePage(id), getMeteredCreditBalance()]);
 
   if (!game) {
     notFound();

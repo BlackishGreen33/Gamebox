@@ -3,17 +3,21 @@
 import * as Sentry from "@sentry/nextjs";
 import { chat } from "@trigger.dev/sdk/ai";
 
-import { hasCreditsToBuild, OUT_OF_CREDITS } from "@/libs/billing/ledger";
-import { games } from "@/libs/db/schema";
-import { authorizeGame } from "@/libs/games/authorize";
 import { GAME_CHAT_QUEUE_TTL } from "@/libs/games/chat-options";
 import { createSessionToken } from "@/libs/games/chat-session";
+import { ensureGoResponse, goWeb } from "@/libs/go-web";
 import { describeError, elapsed } from "@/libs/observability";
 import type { gameChat } from "@/trigger/chat";
 
 const startSession = chat.createStartSessionAction<typeof gameChat>("game-chat", {
   triggerConfig: { ttl: GAME_CHAT_QUEUE_TTL },
 });
+
+async function authorizeChatSession(chatId: string, start: boolean) {
+  await ensureGoResponse(
+    await goWeb(`/api/games/${encodeURIComponent(chatId)}/session-access`, { method: "POST", body: { start } }),
+  );
+}
 
 /**
  * Creates the chat session and triggers its first run, then returns a
@@ -23,21 +27,7 @@ const startSession = chat.createStartSessionAction<typeof gameChat>("game-chat",
 export async function startGameChatSession({ chatId }: { chatId: string }) {
   const startedAt = performance.now();
 
-  const { orgId } = await authorizeGame(chatId, "startGameChatSession", { id: games.id });
-
-  // Checked before the session exists rather than inside it: a session that
-  // cannot afford a turn should never be created, because creating one starts a
-  // run that sits there waiting for a message it will only refuse. The agent
-  // checks again on every turn after this — a thread outlives the balance that
-  // opened it.
-  if (!(await hasCreditsToBuild(orgId))) {
-    Sentry.logger.info(Sentry.logger.fmt`Refused a chat session for game ${chatId} — no credits`, {
-      "game.id": chatId,
-      "organization.id": orgId,
-    });
-
-    throw new Error(OUT_OF_CREDITS);
-  }
+  await authorizeChatSession(chatId, true);
 
   try {
     const session = await startSession({ chatId });
@@ -70,7 +60,7 @@ export async function startGameChatSession({ chatId }: { chatId: string }) {
  * token. Runs on the server, so `TRIGGER_SECRET_KEY` never reaches the browser.
  */
 export async function mintGameChatAccessToken(chatId: string) {
-  await authorizeGame(chatId, "mintGameChatAccessToken", { id: games.id });
+  await authorizeChatSession(chatId, false);
 
   // The transport only calls this after a 401/403, so each one is a token that
   // expired mid-thread. Ordinary once an hour; a burst of them means tokens are
