@@ -83,7 +83,7 @@ pnpm exec trigger login
 pnpm dev:all
 ```
 
-这条命令同时启动 Next.js 和 Trigger.dev 开发 Worker。按 `Ctrl+C` 可一起停止。打开 [本地 Gamebox](http://localhost:3000)，登录后进入设置，选择或创建一个组织，再开始对话。
+这条命令同时启动 Next.js 和 Trigger.dev 开发 Worker。开发者使用自己的 Development 分支，`gamebox-vercel` [专供正式站使用](#部署)。按 `Ctrl+C` 可一起停止。打开 [本地 Gamebox](http://localhost:3000)，登录后进入设置，选择或创建一个组织，再开始对话。
 
 ## 环境变量
 
@@ -127,7 +127,8 @@ Worker 启动时加载[浏览器游戏制作 Skill](./src/libs/games/skills/buil
 
 ```mermaid
 flowchart LR
-    Web["Next.js 对话界面"] --> Worker["Trigger.dev 游戏 Agent"]
+    Web["Next.js 对话界面与服务端"] <-->|"会话、消息与事件流"| Trigger["Trigger.dev Development · gamebox-vercel"]
+    Trigger <-->|"领取任务与回传结果"| Worker["阿里云服务器 · game-chat"]
     Worker <-->|"生成回复和调用工具"| Model["AI SDK 调用配置的模型"]
     Worker <-->|"读写消息和流游标"| DB[("Neon Postgres")]
     Worker -->|"读写游戏文件"| Daytona["Daytona 沙箱"]
@@ -157,9 +158,30 @@ Vitest 覆盖预览路由、组织访问范围、沙箱初始文件和模型额�
 
 ## 部署
 
-用 `pnpm build` 构建 Next.js 应用，用 `pnpm start` 启动。填入部署环境对应的 Trigger.dev 服务端 API Key，并在构建时提供 Clerk Publishable Key 和公开 URL。在 Clerk 中登记部署域名。
+**正式站由 Vercel Production 提供 Web，阿里云专用服务器执行 `game-chat`。** Gamebox 多次在 Trigger.dev Production 部署 Worker 时遇到问题，因此改用官方 Development 环境调度正式任务。
 
-在 Trigger.dev 的目标环境配置 Worker 的 `DATABASE_URL`、`DAYTONA_API_KEY` 和 `CLERK_SECRET_KEY`。Web 和 Worker 要使用同一套模型、额度费率（启用时）、数据库和 Clerk 应用。初始化数据库后，用 `pnpm trigger:deploy --project-ref <project-ref>` 部署 Worker。构建包会包含游戏的初始文件和 Skill。[Trigger.dev 部署环境变量](https://trigger.dev/docs/deploy-environment-variables)
+Trigger.dev 的 [Development 分支](https://trigger.dev/docs/deployment/dev-branches) `gamebox-vercel` 管理会话、排队和传输事件。浏览器和 Web 访问 `api.trigger.dev` 是正常流程。
+
+| 环节 | 正式站配置 |
+| --- | --- |
+| Vercel Production | Web 使用分支所属开发者的 Development `TRIGGER_SECRET_KEY`，并设置 `TRIGGER_PREVIEW_BRANCH=gamebox-vercel`。创建会话、续签和[读取恢复事件](./src/libs/games/chat-recovery.ts)都指向这个分支，优先于 Vercel 的 Git 分支名 `main`。浏览器只拿到当前会话的短期令牌。 |
+| 阿里云 Worker | systemd 服务 `gamebox-trigger-dev.service` 在独立发布目录运行 `pnpm exec trigger dev --branch gamebox-vercel --env-file .env.local --skip-update-check`。这个分支仅供该服务器接单。 |
+
+**`gamebox-vercel` 承载正式流量。** 开发者不归档它，也不用本机 Worker 接单。清理 Git 分支、移除 worktree 和迁移 Web 后端都保留这条路径。正式发布不运行 `pnpm trigger:deploy`，切换到 Trigger.dev Production 需要单独决定。
+
+### Web 和 Worker 分别发布
+
+Vercel 从 Git `main` 构建 Web。构建需要 Clerk Publishable Key 和公开 URL，Clerk 应用中需登记部署域名。Web 和 Worker 使用同一数据库、Clerk 应用、模型和启用的额度费率。Worker 的 `.env.local` 还提供 Daytona 配置。
+
+推送 `main` 不会更新阿里云上的 Worker。发布 Worker 时，运维人员在新目录按已验收的提交执行 `pnpm install --frozen-lockfile`，核对任务源码、锁文件、游戏模板、Skill 和沙箱脚本。
+
+运维人员确认切换不会中断当前会话后，再切换服务目录并重启。发布记录保留源提交、文件摘要和注册版本，原目录用于回退。
+
+### 正式站验收
+
+1. 运维人员用 `systemctl show gamebox-trigger-dev.service -p User -p WorkingDirectory -p ActiveState` 确认服务和发布目录，在服务日志中核对 `Local worker ready on branch: gamebox-vercel` 及注册版本。若日志提示 `CLI login expired`，运维人员核对服务账号的 CLI 登录状态。
+2. 验收人用 `pnpm exec trigger runs list --env dev --branch gamebox-vercel --task game-chat` 查找正式站发起的任务，再按同一运行 ID 和版本核对阿里云上的接单日志。分支显示已连接不能单独证明是哪台主机接单。若 Worker 已接单、模型随后返回 401，运维人员核对 Worker 的模型端点、模型名和对应凭证。
+3. 验收人比对该回合的 `turn-complete` 事件、数据库中保存的回复和刷新后的页面。一个会话可以包含多个回合，单轮回复完成后，整个任务仍可能显示 `EXECUTING`。
 
 ## 项目结构
 
