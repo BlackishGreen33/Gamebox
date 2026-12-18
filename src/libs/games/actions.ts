@@ -81,7 +81,7 @@ export async function createGame(
   const references = options?.references;
   let context: string | undefined;
   try {
-    if (references !== undefined) context = await collectConversationContext(orgId, references);
+    if (references !== undefined) context = await collectConversationContext(references);
   } catch {
     return "referenceUnavailable" as const;
   }

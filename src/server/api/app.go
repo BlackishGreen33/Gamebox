@@ -38,6 +38,8 @@ func (a *App) handler() http.Handler {
 	mux.Handle("GET /api/games/{id}", a.verify.Wrap(a.gamePage))
 	mux.Handle("PATCH /api/games/{id}", a.verify.Wrap(a.renameGame))
 	mux.Handle("POST /api/projects", a.verify.Wrap(a.organizeProject))
+	mux.Handle("POST /api/conversations", a.verify.Wrap(a.conversation))
+	mux.HandleFunc("GET /api/conversation-shares/{id}", a.sharedConversation)
 	return mux
 }
 

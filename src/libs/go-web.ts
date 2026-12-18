@@ -12,9 +12,13 @@ function webOrigin() {
   return `http://localhost:${process.env.PORT ?? "3000"}`;
 }
 
-export async function goWeb(path: `/api/${string}`, request?: { method: "PATCH" | "POST" | "DELETE"; body: unknown }) {
-  const user = await auth();
-  const jwt = user.userId ? await user.getToken() : null;
+export async function goWeb(
+  path: `/api/${string}`,
+  request?: { method: "PATCH" | "POST" | "DELETE"; body: unknown },
+  access: "session" | "public" = "session",
+) {
+  const user = access === "session" ? await auth() : null;
+  const jwt = user?.userId ? await user.getToken() : null;
   const origin = webOrigin();
   const destination = new URL(path, origin);
   if (destination.origin !== origin) throw new Error("Invalid Go route");
