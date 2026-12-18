@@ -13,6 +13,8 @@ import {
   useState,
 } from "react";
 
+import { appendDraftPrompt, emptyChatDraft, useChatDraft } from "@/client/hooks/use-chat-draft";
+import { useDefaultChatMode } from "@/client/hooks/use-chat-mode";
 import {
   Attachment,
   AttachmentAction,
@@ -27,8 +29,7 @@ import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
-import { appendDraftPrompt, emptyChatDraft, useChatDraft } from "@/hooks/use-chat-draft";
-import { useDefaultChatMode } from "@/hooks/use-chat-mode";
+import { useI18n } from "@/i18n/context";
 import { type GameMode, gameModes, MAX_GAME_ASSET_BYTES } from "@/libs/games/chat-options";
 import { resolveConversationReference } from "@/libs/games/conversation-actions";
 import {
@@ -37,7 +38,6 @@ import {
   MAX_CONVERSATION_REFERENCES,
   parseConversationLink,
 } from "@/libs/games/conversation-reference";
-import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
 
 const feedbackMotion = "motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in-60";

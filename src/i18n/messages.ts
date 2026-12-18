@@ -1,4 +1,4 @@
-import type { Locale } from "@/libs/i18n/locales";
+import type { Locale } from "@/i18n/locales";
 
 const english = {
   language: "Language",

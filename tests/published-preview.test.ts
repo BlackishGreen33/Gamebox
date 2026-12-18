@@ -18,7 +18,7 @@ vi.mock("next/navigation", () => ({
     throw new Error("not found");
   },
 }));
-vi.mock("@/libs/i18n/server", () => ({ getLocale: () => "en-US" }));
+vi.mock("@/i18n/server", () => ({ getLocale: () => "en-US" }));
 vi.mock("@/libs/db", async () => ({
   ...(await import("@/libs/db/schema")),
   db: { select: () => ({ from: () => ({ where: () => ({ limit: services.findGame }) }) }) },

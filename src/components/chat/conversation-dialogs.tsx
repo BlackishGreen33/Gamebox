@@ -4,7 +4,6 @@ import { CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 
-import { NameDialog } from "@/components/name-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,6 +17,8 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { ActionTooltip } from "@/components/ui/tooltip";
+import { NameDialog } from "@/components/workspace/name-dialog";
+import { useI18n } from "@/i18n/context";
 import {
   forkGame,
   getConversationShare,
@@ -26,7 +27,6 @@ import {
 } from "@/libs/games/conversation-actions";
 import { conversationHref, type ConversationReference } from "@/libs/games/conversation-reference";
 import { truncateTitle } from "@/libs/games/title";
-import { useI18n } from "@/libs/i18n/context";
 
 export async function copyConversationLink(path: string, copied: string, failed: string) {
   try {

@@ -7,17 +7,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { HeaderGameMenu, MobileSidebarTrigger } from "@/components/app-sidebar";
-import type { AppendPlaytestFeedback } from "@/components/chat-composer";
-import { ChatPreview, type PreviewFrameState } from "@/components/chat-preview";
-import { ChatThread } from "@/components/chat-thread";
+import type { AppendPlaytestFeedback } from "@/components/chat/chat-composer";
+import { ChatThread } from "@/components/chat/chat-thread";
+import { ChatPreview, type PreviewFrameState } from "@/components/preview/chat-preview";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/ui/empty";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ActionTooltip } from "@/components/ui/tooltip";
+import { HeaderGameMenu, MobileSidebarTrigger } from "@/components/workspace/app-sidebar";
+import { useI18n } from "@/i18n/context";
 import { gamePreviewActivity } from "@/libs/games/chat-delivery";
-import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
 
 const previewOpenPreference = atom(true);

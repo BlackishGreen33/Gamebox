@@ -20,12 +20,14 @@ import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { type Ref, type RefObject, useEffect, useState, useSyncExternalStore } from "react";
 
-import type { AskPlayerOption } from "@/components/ask-player-form";
-import { type AppendPlaytestFeedback, ChatComposer } from "@/components/chat-composer";
-import { ChatMarkdown } from "@/components/chat-markdown";
-import { CopyChatText, MessageAction } from "@/components/chat-message-actions";
-import { chatMessageBlocks, ToolActivity, ToolCallMarker } from "@/components/chat-tool-activity";
-import { copyConversationLink, ForkDialog } from "@/components/conversation-dialogs";
+import { appendDraftPrompt, useChatDraft } from "@/client/hooks/use-chat-draft";
+import { useGameChat } from "@/client/hooks/use-game-chat";
+import type { AskPlayerOption } from "@/components/chat/ask-player-form";
+import { type AppendPlaytestFeedback, ChatComposer } from "@/components/chat/chat-composer";
+import { ChatMarkdown } from "@/components/chat/chat-markdown";
+import { CopyChatText, MessageAction } from "@/components/chat/chat-message-actions";
+import { chatMessageBlocks, ToolActivity, ToolCallMarker } from "@/components/chat/chat-tool-activity";
+import { copyConversationLink, ForkDialog } from "@/components/chat/conversation-dialogs";
 import { GameboxLogo } from "@/components/gamebox-logo";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -51,17 +53,15 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
-import { appendDraftPrompt, useChatDraft } from "@/hooks/use-chat-draft";
-import { useGameChat } from "@/hooks/use-game-chat";
+import { useI18n } from "@/i18n/context";
 import { uploadGameAsset } from "@/libs/games/actions";
 import { ASK_PLAYER } from "@/libs/games/chat-delivery";
 import { type GameMode, readGameChatOptions } from "@/libs/games/chat-options";
 import { messageText } from "@/libs/games/conversation";
 import { prepareConversationContext } from "@/libs/games/conversation-actions";
 import { conversationHref, type ConversationReference, messageAnchor } from "@/libs/games/conversation-reference";
-import { useI18n } from "@/libs/i18n/context";
 
-const AskPlayerForm = dynamic(() => import("@/components/ask-player-form"), {
+const AskPlayerForm = dynamic(() => import("@/components/chat/ask-player-form"), {
   loading: () => <Skeleton className="h-32 w-full motion-reduce:animate-none" />,
 });
 

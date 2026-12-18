@@ -144,10 +144,7 @@ flowchart LR
 ## 开发与测试
 
 ```bash
-pnpm lint
-pnpm format:check
-pnpm typecheck
-pnpm test
+pnpm check
 pnpm exec playwright install --only-shell chromium
 pnpm test:e2e
 ```
@@ -188,16 +185,17 @@ Vercel 从 Git `main` 构建 Web。构建需要 Clerk Publishable Key 和公开 
 ```text
 src/
 ├── app/                  # App Router 页面、登录、注册和预览 API
-├── components/           # 游戏工作区和共用界面组件
-├── hooks/                # 预览请求和响应式界面
+├── client/               # 浏览器请求与 React hooks
+├── components/           # 工作区、对话、试玩和共用 UI
+├── i18n/                 # 界面翻译和语言偏好
 ├── libs/
 │   ├── billing/          # 额度账本和 token 计费
 │   ├── daytona/          # 游戏沙箱和预览服务器
 │   ├── db/               # Drizzle 表结构和 Postgres 客户端
 │   ├── games/            # Agent 指令、工具、对话存储和游戏初始文件
-│   │   └── skills/       # 游戏制作 Skill 和 Blender 脚本
-│   └── i18n/             # 界面翻译和语言偏好
+│       └── skills/       # 游戏制作 Skill 和 Blender 脚本
 ├── trigger/              # 聊天任务和 Worker 初始化
+├── types/                # 页面与服务端共用的数据类型
 └── utils/                # 共用工具函数
 e2e/                      # Playwright 测试
 tests/                    # Vitest 测试

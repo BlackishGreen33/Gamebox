@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const baseURL = "http://localhost:3100";
+const port = process.env.GAMEBOX_E2E_PORT ?? "3100";
+const baseURL = `http://localhost:${port}`;
 
 // Keep Playwright's local readiness check off any configured HTTP proxy.
 process.env.no_proxy = [process.env.no_proxy ?? process.env.NO_PROXY, "localhost", "127.0.0.1"]
@@ -13,10 +14,9 @@ export default defineConfig({
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
   webServer: {
     // Launch Next.js directly so Playwright can stop the server process.
-    command: "pnpm build && next start --hostname localhost --port 3100",
-    url: `${baseURL}/logo.svg`,
-    timeout: 180_000,
+    command: "pnpm build && next start --hostname localhost",
     env: {
+      PORT: port,
       NEXT_TELEMETRY_DISABLED: "1",
       // Anonymous routes need valid key formats but never call these services.
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: `pk_live_${Buffer.from("clerk.gamebox.test$").toString("base64")}`,
@@ -29,5 +29,7 @@ export default defineConfig({
       SENTRY_DSN: "",
       SENTRY_AUTH_TOKEN: "",
     },
+    url: `${baseURL}/logo.svg`,
+    timeout: 180_000,
   },
 });

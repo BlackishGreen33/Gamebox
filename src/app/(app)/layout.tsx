@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { cookies } from "next/headers";
 
-import { AppSidebar } from "@/components/app-sidebar";
+import { AppSidebar } from "@/components/workspace/app-sidebar";
 import { getMeteredCreditBalance } from "@/libs/billing/ledger";
 import { getModelRates } from "@/libs/billing/pricing";
 import { listGameProjects, listGames } from "@/libs/games/queries";

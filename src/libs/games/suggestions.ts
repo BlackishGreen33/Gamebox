@@ -9,7 +9,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 
-import type { Messages } from "@/libs/i18n/messages";
+import type { Messages } from "@/i18n/messages";
 
 export const suggestions = [
   { id: "voxelSurvival", icon: PickaxeIcon },

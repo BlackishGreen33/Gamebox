@@ -2,8 +2,8 @@
 
 import { createContext, useContext } from "react";
 
-import type { Locale } from "@/libs/i18n/locales";
-import type { Messages } from "@/libs/i18n/messages";
+import type { Locale } from "@/i18n/locales";
+import type { Messages } from "@/i18n/messages";
 
 type I18n = { locale: Locale; messages: Messages; setLocale: (locale: Locale) => void };
 

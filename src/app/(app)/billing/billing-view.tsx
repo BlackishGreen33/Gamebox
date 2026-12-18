@@ -3,10 +3,10 @@
 import { PricingTable } from "@clerk/nextjs";
 import type { ReactNode } from "react";
 
-import { MobileSidebarTrigger } from "@/components/app-sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MobileSidebarTrigger } from "@/components/workspace/app-sidebar";
+import { useI18n } from "@/i18n/context";
 import { formatCredits } from "@/libs/billing/format";
-import { useI18n } from "@/libs/i18n/context";
 
 export function BillingBalance({ credits }: { credits?: bigint }) {
   const { locale, messages } = useI18n();

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
 import type { UIMessage, UIMessageChunk } from "ai";
 
-import { messages as copy } from "../src/libs/i18n/messages";
+import { messages as copy } from "../src/i18n/messages";
 import { gameId, otherId } from "./fixtures/data";
 import { mountWorkspace, sandboxOrigin, workspaceOrigin } from "./workspace-fixture";
 

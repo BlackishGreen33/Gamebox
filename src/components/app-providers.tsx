@@ -8,10 +8,10 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { loadClerkLocalization } from "@/libs/i18n/clerk-localization";
-import { I18nContext, useI18n } from "@/libs/i18n/context";
-import { type Locale, localeCookie } from "@/libs/i18n/locales";
-import { messages as translations } from "@/libs/i18n/messages";
+import { loadClerkLocalization } from "@/i18n/clerk-localization";
+import { I18nContext, useI18n } from "@/i18n/context";
+import { type Locale, localeCookie } from "@/i18n/locales";
+import { messages as translations } from "@/i18n/messages";
 
 const clerkAppearance = { theme: shadcn };
 

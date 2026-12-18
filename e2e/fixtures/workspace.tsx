@@ -2,13 +2,13 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { createRoot } from "react-dom/client";
 
 import { WorkspaceProviders } from "@/app/(app)/workspace-providers";
-import { AppSidebar } from "@/components/app-sidebar";
-import { GameChat } from "@/components/game-chat";
-import { NewGameComposer } from "@/components/new-game-composer";
+import { GameChat } from "@/components/chat/game-chat";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { SidebarProject } from "@/libs/games/queries";
-import { I18nContext } from "@/libs/i18n/context";
-import { messages } from "@/libs/i18n/messages";
+import { AppSidebar } from "@/components/workspace/app-sidebar";
+import { NewGameComposer } from "@/components/workspace/new-game-composer";
+import { I18nContext } from "@/i18n/context";
+import { messages } from "@/i18n/messages";
+import type { SidebarProject } from "@/types/sidebar";
 
 import { coast, type FixtureOptions, forest, gameId, games } from "./data";
 

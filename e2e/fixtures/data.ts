@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 
-import type { SidebarGame } from "@/libs/games/queries";
-import type { Locale } from "@/libs/i18n/locales";
+import type { Locale } from "@/i18n/locales";
+import type { SidebarGame } from "@/types/sidebar";
 
 export const forest = "00000000-0000-4000-8000-000000000010";
 export const coast = "00000000-0000-4000-8000-000000000020";

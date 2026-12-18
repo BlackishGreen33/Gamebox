@@ -3,7 +3,7 @@
 import { CopyIcon, ExternalLinkIcon, RotateCcwIcon, Share2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { copyConversationLink } from "@/components/conversation-dialogs";
+import { copyConversationLink } from "@/components/chat/conversation-dialogs";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,8 +17,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { useI18n } from "@/i18n/context";
 import type { GameVersionAction, GameVersions } from "@/libs/games/version-contract";
-import { useI18n } from "@/libs/i18n/context";
 
 export function PreviewVersionControls({
   gameId,

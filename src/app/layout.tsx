@@ -8,9 +8,9 @@ import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 import type { CSSProperties } from "react";
 
 import { AppProviders } from "@/components/app-providers";
-import { loadClerkLocalization } from "@/libs/i18n/clerk-localization";
-import { messages } from "@/libs/i18n/messages";
-import { getLocale } from "@/libs/i18n/server";
+import { loadClerkLocalization } from "@/i18n/clerk-localization";
+import { messages } from "@/i18n/messages";
+import { getLocale } from "@/i18n/server";
 import { cn } from "@/utils/cn";
 
 const logo = readFileSync(join(process.cwd(), "public", "logo.svg"), "utf8");

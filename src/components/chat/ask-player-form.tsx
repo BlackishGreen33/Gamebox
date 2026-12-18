@@ -14,8 +14,8 @@ import {
   QuestionnaireSubmit,
   QuestionnaireTitle,
 } from "@/components/ui/questionnaire";
+import { useI18n } from "@/i18n/context";
 import { askPlayerAnswerSchema, MAX_CUSTOM_ANSWER_LENGTH } from "@/libs/games/chat-delivery";
-import { useI18n } from "@/libs/i18n/context";
 
 const answerField = "answer";
 

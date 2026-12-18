@@ -5,16 +5,17 @@ import { CircleAlertIcon, Gamepad2Icon, MessageSquarePlusIcon } from "lucide-rea
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { z } from "zod";
 
-import { PreviewVersionControls } from "@/components/preview-version-controls";
+import { useGamePreview } from "@/client/hooks/use-game-preview";
+import { PreviewRequestError } from "@/client/http";
+import { PreviewVersionControls } from "@/components/preview/preview-version-controls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
-import { PreviewRequestError, useGamePreview } from "@/hooks/use-game-preview";
+import { useI18n } from "@/i18n/context";
 import { MAX_GAME_TRIANGLES } from "@/libs/games/chat-options";
 import type { GameVersionAction } from "@/libs/games/version-contract";
-import { useI18n } from "@/libs/i18n/context";
 
 const HEALTH_POLL_MS = 1000;
 const STARTUP_TIMEOUT_MS = 12_000;

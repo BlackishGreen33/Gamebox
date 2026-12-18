@@ -17,8 +17,8 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { SidebarGame, SidebarProject } from "@/libs/games/queries";
-import { useI18n } from "@/libs/i18n/context";
+import { useI18n } from "@/i18n/context";
+import type { SidebarGame, SidebarProject } from "@/types/sidebar";
 
 export const conversationSearchId = "conversation-search";
 const titleId = "conversation-search-title";

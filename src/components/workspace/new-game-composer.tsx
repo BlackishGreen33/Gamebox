@@ -7,21 +7,21 @@ import Link from "next/link";
 import { unstable_rethrow, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, useTransition } from "react";
 
-import { MobileSidebarTrigger, useNewChatFocus, useSidebarProject } from "@/components/app-sidebar";
-import { ChatComposer } from "@/components/chat-composer";
+import { appendDraftPrompt, useChatDraft } from "@/client/hooks/use-chat-draft";
+import { useDefaultChatMode } from "@/client/hooks/use-chat-mode";
+import { ChatComposer } from "@/components/chat/chat-composer";
 import { GameboxLogo } from "@/components/gamebox-logo";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { appendDraftPrompt, useChatDraft } from "@/hooks/use-chat-draft";
-import { useDefaultChatMode } from "@/hooks/use-chat-mode";
+import { MobileSidebarTrigger, useNewChatFocus, useSidebarProject } from "@/components/workspace/app-sidebar";
+import { useI18n } from "@/i18n/context";
 import { createGame } from "@/libs/games/actions";
 import { type GameMode, gameModes } from "@/libs/games/chat-options";
 import type { ConversationReference } from "@/libs/games/conversation-reference";
-import type { SidebarProject } from "@/libs/games/queries";
 import { suggestions } from "@/libs/games/suggestions";
-import { useI18n } from "@/libs/i18n/context";
+import type { SidebarProject } from "@/types/sidebar";
 
 type WorkspaceAccess = { userId: string; hasWorkspace: boolean };
 

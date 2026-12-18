@@ -29,11 +29,8 @@ import {
   useTransition,
 } from "react";
 
-import { ConversationSearch, conversationSearchId, DrawerConversationSearch } from "@/components/conversation-search";
-import { GameMenu } from "@/components/game-menu";
+import { persistSidebarChange } from "@/client/http";
 import { GameboxLogo } from "@/components/gamebox-logo";
-import { NameDialog } from "@/components/name-dialog";
-import { ProjectMenu } from "@/components/project-menu";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Sidebar,
@@ -57,12 +54,20 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
+import {
+  ConversationSearch,
+  conversationSearchId,
+  DrawerConversationSearch,
+} from "@/components/workspace/conversation-search";
+import { GameMenu } from "@/components/workspace/game-menu";
+import { NameDialog } from "@/components/workspace/name-dialog";
+import { ProjectMenu } from "@/components/workspace/project-menu";
+import { useI18n } from "@/i18n/context";
 import { formatCredits } from "@/libs/billing/format";
 import { conversationHref } from "@/libs/games/conversation-reference";
 import { organizeProject } from "@/libs/games/organization-actions";
-import type { SidebarGame, SidebarProject } from "@/libs/games/queries";
 import type { GameChange, ProjectSidebarChange, SidebarChange } from "@/libs/games/sidebar-change";
-import { useI18n } from "@/libs/i18n/context";
+import type { SidebarGame, SidebarProject } from "@/types/sidebar";
 import { cn } from "@/utils/cn";
 
 type SidebarData = { games: SidebarGame[]; projects: SidebarProject[] };
@@ -226,14 +231,7 @@ export function AppSidebar({
     onMutate: (change: SidebarChange) => {
       setSidebar((current) => ({ ...current, pending: [...current.pending, change] }));
     },
-    mutationFn: async (change: SidebarChange) => {
-      const response = await fetch("/api/sidebar", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(change),
-      });
-      if (response.status !== 204) throw new Error("Could not save sidebar change");
-    },
+    mutationFn: persistSidebarChange,
     onSettled: (_, error, change) => {
       setSidebar((current) => ({
         ...current,

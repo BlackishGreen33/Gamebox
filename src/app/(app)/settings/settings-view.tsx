@@ -3,12 +3,12 @@
 import { OrganizationSwitcher, UserButton } from "@clerk/nextjs";
 import { useTheme } from "next-themes";
 
-import { MobileSidebarTrigger } from "@/components/app-sidebar";
+import { useDefaultChatMode } from "@/client/hooks/use-chat-mode";
 import { LanguageSelector } from "@/components/language-selector";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useDefaultChatMode } from "@/hooks/use-chat-mode";
+import { MobileSidebarTrigger } from "@/components/workspace/app-sidebar";
+import { useI18n } from "@/i18n/context";
 import { type GameMode, gameModes } from "@/libs/games/chat-options";
-import { useI18n } from "@/libs/i18n/context";
 
 export function SettingsView({ modelId, blenderConfigured }: { modelId?: string; blenderConfigured: boolean }) {
   const { messages } = useI18n();

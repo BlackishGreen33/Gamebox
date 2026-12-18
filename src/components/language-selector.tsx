@@ -1,8 +1,8 @@
 "use client";
 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useI18n } from "@/libs/i18n/context";
-import { isLocale, localeNames } from "@/libs/i18n/locales";
+import { useI18n } from "@/i18n/context";
+import { isLocale, localeNames } from "@/i18n/locales";
 
 export function LanguageSelector({ className }: { className?: string }) {
   const { locale, messages, setLocale } = useI18n();

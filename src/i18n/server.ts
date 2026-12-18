@@ -3,7 +3,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
-import { defaultLocale, isLocale, localeCookie } from "@/libs/i18n/locales";
+import { defaultLocale, isLocale, localeCookie } from "@/i18n/locales";
 
 export const getLocale = cache(async () => {
   const store = await cookies();

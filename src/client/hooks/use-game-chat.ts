@@ -4,10 +4,9 @@ import { useChat } from "@ai-sdk/react";
 import * as Sentry from "@sentry/nextjs";
 import type { ChatSessionPersistedState, TriggerChatTransport } from "@trigger.dev/sdk/chat";
 import { type ChatTransport, type UIMessage, type UIMessageChunk, validateUIMessages } from "ai";
-import { hc } from "hono/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { ChatRecoveryRoute } from "@/app/api/games/[id]/chat/route";
+import { recoverChat } from "@/client/http";
 import { mintGameChatAccessToken, startGameChatSession } from "@/libs/games/chat-actions";
 import {
   applyChatInput,
@@ -22,7 +21,6 @@ import type { GameChatOptions } from "@/libs/games/chat-options";
 import { describeError } from "@/libs/observability";
 import type { gameChat } from "@/trigger/chat";
 
-const recoverChat = hc<ChatRecoveryRoute>("").api.games[":id"].chat.$get;
 const STREAM_STATUS_INTERVAL_MS = 20_000;
 const FIRST_CHUNK_TIMEOUT_MS = 60_000;
 const STREAM_STALL_TIMEOUT_MS = 120_000;

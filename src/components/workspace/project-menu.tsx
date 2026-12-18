@@ -3,7 +3,6 @@
 import { ArchiveIcon, EllipsisIcon, PencilLineIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 
-import { NameDialog } from "@/components/name-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,10 +25,11 @@ import { SidebarMenuAction } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { ActionTooltip } from "@/components/ui/tooltip";
+import { NameDialog } from "@/components/workspace/name-dialog";
+import { useI18n } from "@/i18n/context";
 import { organizeProject } from "@/libs/games/organization-actions";
-import type { SidebarProject } from "@/libs/games/queries";
 import type { ProjectSidebarChange } from "@/libs/games/sidebar-change";
-import { useI18n } from "@/libs/i18n/context";
+import type { SidebarProject } from "@/types/sidebar";
 
 export function ProjectMenu({
   project,

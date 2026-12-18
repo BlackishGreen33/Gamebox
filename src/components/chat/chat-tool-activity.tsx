@@ -6,9 +6,9 @@ import { CheckIcon, ChevronRightIcon, CircleAlertIcon, CircleHelpIcon, WorkflowI
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import { Spinner } from "@/components/ui/spinner";
+import { useI18n } from "@/i18n/context";
 import { ASK_PLAYER, fileMutationOutcome, toolCallPath, toolResultStatus } from "@/libs/games/chat-delivery";
 import { isReferenceContext } from "@/libs/games/conversation-reference";
-import { useI18n } from "@/libs/i18n/context";
 import { cn } from "@/utils/cn";
 
 type ToolPart = ToolUIPart | DynamicToolUIPart;

@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { notFound } from "next/navigation";
 
-import { GameChat } from "@/components/game-chat";
+import { GameChat } from "@/components/chat/game-chat";
 import { getMeteredCreditBalance } from "@/libs/billing/ledger";
 import { games } from "@/libs/db/schema";
 import { displayChatMessages } from "@/libs/games/chat-delivery";

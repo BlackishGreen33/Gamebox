@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { useI18n } from "@/libs/i18n/context";
+import { useI18n } from "@/i18n/context";
 
 export default function NotFound() {
   const { messages } = useI18n();

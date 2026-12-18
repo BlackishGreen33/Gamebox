@@ -20,8 +20,7 @@ import {
 import { unstable_rethrow, usePathname } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 
-import { copyConversationLink, ForkDialog, ShareDialog } from "@/components/conversation-dialogs";
-import { NameDialog } from "@/components/name-dialog";
+import { copyConversationLink, ForkDialog, ShareDialog } from "@/components/chat/conversation-dialogs";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,11 +46,12 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { ActionTooltip } from "@/components/ui/tooltip";
+import { NameDialog } from "@/components/workspace/name-dialog";
+import { useI18n } from "@/i18n/context";
 import { deleteGame, renameGame } from "@/libs/games/actions";
 import { conversationHref } from "@/libs/games/conversation-reference";
-import type { SidebarGame, SidebarProject } from "@/libs/games/queries";
 import type { GameChange } from "@/libs/games/sidebar-change";
-import { useI18n } from "@/libs/i18n/context";
+import type { SidebarGame, SidebarProject } from "@/types/sidebar";
 
 export function GameMenu({
   game,

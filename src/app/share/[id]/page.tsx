@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
-import { ChatMarkdown } from "@/components/chat-markdown";
+import { ChatMarkdown } from "@/components/chat/chat-markdown";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Message, MessageContent, MessageHeader } from "@/components/ui/message";
+import { messages } from "@/i18n/messages";
+import { getLocale } from "@/i18n/server";
 import { getSharedConversation } from "@/libs/games/queries";
-import { messages } from "@/libs/i18n/messages";
-import { getLocale } from "@/libs/i18n/server";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },

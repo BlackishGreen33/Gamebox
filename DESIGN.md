@@ -66,7 +66,7 @@ Gamebox 让玩家用对话制作浏览器游戏。玩家先说明想要的玩法
 
 ## 文案、键盘与动效
 
-- 界面文案、错误、空状态、提示和可访问名称统一从翻译字典读取。默认 `en-US`，同时支持 `zh-CN` 和 `zh-TW`。语言切换同步 `html[lang]`，时间和数字使用所选语言格式。玩家输入、代码和文件路径保留原文。字典见 [messages.ts](./src/libs/i18n/messages.ts)。
+- 界面文案、错误、空状态、提示和可访问名称统一从翻译字典读取。默认 `en-US`，同时支持 `zh-CN` 和 `zh-TW`。语言切换同步 `html[lang]`，时间和数字使用所选语言格式。玩家输入、代码和文件路径保留原文。字典见 [messages.ts](./src/i18n/messages.ts)。
 - 菜单和弹窗支持键盘导航、`Esc` 和关闭后的焦点恢复。图标按钮有明确的可访问名称，键盘焦点清楚可见。错误、等待和成功用文字传达，只在状态变化时播报，避免朗读每个流式片段。
 - 侧栏以外的工作区达到 800 CSS px 才并排显示可用的预览，可以拖动或收起。空间不足时默认显示对话，用**聊天**和**预览**切换面板。侧栏仍按自身断点收进抽屉。窄屏下输入工具栏可换行，发送、停止及视图切换等主要触控操作以 44 × 44 CSS px 为目标。
 - 动效表达按下、展开、选中、等待和完成。手机视图切换用滑动选中背景，浮层使用短时进出过渡，复制后用图标和可访问文字反馈结果。启用 `prefers-reduced-motion: reduce` 时，使用静态状态和即时切换，保留文字、焦点和操作路径。
@@ -76,9 +76,9 @@ Gamebox 让玩家用对话制作浏览器游戏。玩家先说明想要的玩法
 | 责任                       | 源码                                                                                                                                                                                                                        |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 本地组件、样式和主题       | [基础组件](./src/components/ui/)、[组件配置](./components.json)、[全局 CSS](./src/app/globals.css)、[主题 Provider](./src/components/theme-provider.tsx)                                                                    |
-| 工作区导航、面板和输入     | [侧栏](./src/components/app-sidebar.tsx)、[游戏工作区](./src/components/game-chat.tsx)、[输入框](./src/components/chat-composer.tsx)、[草稿状态](./src/hooks/use-chat-draft.ts)                                             |
-| Agent 状态、问答和消息恢复 | [对话](./src/components/chat-thread.tsx)、[工作记录](./src/components/chat-tool-activity.tsx)、[回答表单](./src/components/ask-player-form.tsx)、[聊天 Hook](./src/hooks/use-game-chat.ts)、[Worker](./src/trigger/chat.ts) |
-| 预览状态和试玩链接请求     | [预览面板](./src/components/chat-preview.tsx)、[TanStack Query Hook](./src/hooks/use-game-preview.ts)                                                                                                                       |
+| 工作区导航、面板和输入     | [侧栏](./src/components/workspace/app-sidebar.tsx)、[游戏工作区](./src/components/chat/game-chat.tsx)、[输入框](./src/components/chat/chat-composer.tsx)、[草稿状态](./src/client/hooks/use-chat-draft.ts)                                             |
+| Agent 状态、问答和消息恢复 | [对话](./src/components/chat/chat-thread.tsx)、[工作记录](./src/components/chat/chat-tool-activity.tsx)、[回答表单](./src/components/chat/ask-player-form.tsx)、[聊天 Hook](./src/client/hooks/use-game-chat.ts)、[Worker](./src/trigger/chat.ts) |
+| 预览状态和试玩链接请求     | [预览面板](./src/components/preview/chat-preview.tsx)、[TanStack Query Hook](./src/client/hooks/use-game-preview.ts)                                                                                                                       |
 
 对话和试玩的访问权限由服务端根据当前组织校验。Jotai 在当前用户和组织的工作区内保存草稿与布局状态。Agent 的送达、进度和结果以服务端会话为准。
 

@@ -6,11 +6,12 @@ import type { SelectedFields } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { db, gamePreferences, gameProjectPins, gameProjects, games, gameShares } from "@/libs/db";
+import type { SidebarGame, SidebarProject } from "@/types/sidebar";
 
 /**
  * Games belonging to the caller's active organization, newest first.
  */
-export async function listGames() {
+export async function listGames(): Promise<SidebarGame[]> {
   const { orgId, userId } = await auth();
 
   // Every game is owned by an org, so without an active one there is nothing
@@ -35,9 +36,7 @@ export async function listGames() {
     .then((rows) => rows.map((row) => ({ ...row, pinned: row.pinned ?? false, unread: row.unread ?? false })));
 }
 
-export type SidebarGame = Awaited<ReturnType<typeof listGames>>[number];
-
-export async function listGameProjects() {
+export async function listGameProjects(): Promise<SidebarProject[]> {
   const { orgId, userId } = await auth();
   if (!orgId || !userId) return [];
 
@@ -52,8 +51,6 @@ export async function listGameProjects() {
     .where(eq(gameProjects.orgId, orgId))
     .orderBy(asc(gameProjects.title), asc(gameProjects.id));
 }
-
-export type SidebarProject = Awaited<ReturnType<typeof listGameProjects>>[number];
 
 export async function findProjectInOrganization(id: string, orgId: string) {
   if (!uuid.safeParse(id).success) return;

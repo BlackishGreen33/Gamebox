@@ -15,8 +15,8 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { useI18n } from "@/i18n/context";
 import { TITLE_MAX_LENGTH } from "@/libs/games/title";
-import { useI18n } from "@/libs/i18n/context";
 
 export function NameDialog({
   title,

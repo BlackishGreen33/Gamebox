@@ -11,14 +11,14 @@ test("opening the workspace sends signed-out visitors to Gamebox sign-in", async
   await expect(page).toHaveTitle(/Gamebox/);
 });
 
-test("language selection updates the page and survives reloads and auth navigation", async ({ page }) => {
+test("language selection updates the page and survives reloads and auth navigation", async ({ page, baseURL }) => {
   await page.route("https://**/*", (route) => route.abort());
   await page.goto("/sign-in");
 
   const language = page.locator("html");
   await expect(language).toHaveAttribute("lang", "en-US");
   await page.getByRole("combobox", { name: "Language" }).focus();
-  const sameOrigin = "http://localhost:3100/**";
+  const sameOrigin = `${baseURL}/**`;
   const requests: string[] = [];
   await page.route(sameOrigin, (route) => {
     const request = route.request();
