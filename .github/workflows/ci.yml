@@ -54,6 +54,16 @@ jobs:
     name: Production build and Playwright
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: gamebox
+          POSTGRES_PASSWORD: gamebox
+          POSTGRES_DB: gamebox
+        ports:
+          - "5432:5432"
+        options: --health-cmd "pg_isready -U gamebox" --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
@@ -66,5 +76,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm db:push
+        env:
+          DATABASE_URL_UNPOOLED: postgresql://gamebox:gamebox@127.0.0.1:5432/gamebox
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm test:e2e
+        env:
+          GAMEBOX_E2E_DATABASE_URL: postgresql://gamebox:gamebox@127.0.0.1:5432/gamebox

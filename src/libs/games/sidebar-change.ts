@@ -1,19 +1,9 @@
-import { z } from "zod";
+export type GameChange =
+  | { kind: "pin"; value: boolean }
+  | { kind: "unread"; value: boolean }
+  | { kind: "archive"; value: boolean }
+  | { kind: "project"; value: string | null };
 
-const gameChange = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("pin"), value: z.boolean() }),
-  z.object({ kind: z.literal("unread"), value: z.boolean() }),
-  z.object({ kind: z.literal("archive"), value: z.boolean() }),
-  z.object({ kind: z.literal("project"), value: z.guid().nullable() }),
-]);
+export type ProjectSidebarChange = { kind: "pin"; id: string; value: boolean } | { kind: "archive"; id: string };
 
-const projectChange = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("pin"), id: z.guid(), value: z.boolean() }),
-  z.object({ kind: z.literal("archive"), id: z.guid() }),
-]);
-
-export const sidebarChange = z.union([z.object({ gameId: z.guid(), change: gameChange }), projectChange]);
-
-export type GameChange = z.infer<typeof gameChange>;
-export type ProjectSidebarChange = z.infer<typeof projectChange>;
-export type SidebarChange = z.infer<typeof sidebarChange>;
+export type SidebarChange = { gameId: string; change: GameChange } | ProjectSidebarChange;

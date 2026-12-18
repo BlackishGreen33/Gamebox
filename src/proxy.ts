@@ -1,6 +1,6 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 
-export default clerkMiddleware();
+export default clerkMiddleware({ jwtKey: process.env.CLERK_JWT_KEY });
 
 export const config = {
   matcher: [
