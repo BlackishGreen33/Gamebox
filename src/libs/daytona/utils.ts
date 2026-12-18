@@ -2,9 +2,6 @@ import type { Sandbox } from "@daytona/sdk/v0";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { getDaytona } from "@/libs/daytona/client";
-// Imported straight from `./client` rather than `@/libs/db`, like the chat
-// store: this module runs inside the Trigger.dev worker, where the
-// `server-only` marker on the `@/libs/db` entry would throw.
 import { db, games } from "@/libs/db/client";
 import { readRuntimeFiles } from "@/libs/games/seed";
 import { describeError, elapsed, logger } from "@/libs/observability";
@@ -110,91 +107,5 @@ export async function getGameSandbox(gameId: string): Promise<{ sandbox: Sandbox
   return { sandbox };
 }
 
-export async function getRunningSandbox(sandboxId: string) {
-  const sandbox = await getDaytona().get(sandboxId);
-  const wasStopped = sandbox.state !== "started";
-  if (wasStopped) await sandbox.start();
-  return { sandbox, wasStopped };
-}
-
-// The port shared by the game's static server and its preview link.
+// The port shared by the game server and the Worker’s runtime instructions.
 export const PREVIEW_PORT = 3000;
-
-// Daytona signs preview urls for 60 seconds by default, which would expire
-// under a preview left open in a tab. An hour is their recommendation.
-const PREVIEW_URL_TTL_SECONDS = 3600;
-
-// Where the server's own output goes, so a failed start has something to
-// report beyond "it isn't answering".
-const SERVER_LOG = "/tmp/game-server.log";
-
-// Roughly ten seconds of grace, spent inside the sandbox rather than in
-// round-trips from here.
-const START_RETRIES = 10;
-
-/** Returns a signed preview URL once the game's static server is answering. */
-export async function getGamePreviewUrl({ sandbox, wasStopped }: Awaited<ReturnType<typeof getRunningSandbox>>) {
-  const startedAt = performance.now();
-
-  const [health, signed] = await Promise.allSettled([
-    ensureGameServer(sandbox),
-    sandbox.getSignedPreviewUrl(PREVIEW_PORT, PREVIEW_URL_TTL_SECONDS),
-  ]);
-  if (health.status === "rejected") throw health.reason;
-
-  logger.info(logger.fmt`Game server ready in sandbox ${sandbox.id}`, {
-    "sandbox.id": sandbox.id,
-    "sandbox.was_stopped": wasStopped,
-    "server.reused": health.value,
-    duration_ms: elapsed(startedAt),
-  });
-
-  if (signed.status === "fulfilled") return signed.value.url;
-  if (health.value) throw signed.reason;
-
-  // Retry after the port is listening if the early request could not sign it.
-  return (await sandbox.getSignedPreviewUrl(PREVIEW_PORT, PREVIEW_URL_TTL_SECONDS)).url;
-}
-
-async function ensureGameServer(sandbox: Sandbox): Promise<boolean> {
-  const check = "curl -fsS -o /dev/null --max-time 2";
-  const endpoint = `http://localhost:${PREVIEW_PORT}/__gamebox_preview_health`;
-  const { exitCode, result } = await sandbox.process.executeCommand(`
-    if ${check} ${endpoint} 2>/dev/null; then
-      printf 'reused'
-      exit 0
-    fi
-
-    # Older sandboxes ran the stdlib server with this exact command.
-    pkill -f '^python3 -m http.server ${PREVIEW_PORT} --directory ${GAME_DIR}$' || true
-    nohup python3 -c '
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-class Preview(SimpleHTTPRequestHandler):
-    def end_headers(self):
-        self.send_header("Cache-Control", "no-store")
-        super().end_headers()
-    def send_head(self):
-        del self.headers["If-Modified-Since"]
-        if self.path == "/__gamebox_preview_health":
-            self.send_response(200)
-            self.end_headers()
-            return None
-        return super().send_head()
-ThreadingHTTPServer(("0.0.0.0", ${PREVIEW_PORT}), partial(Preview, directory="${GAME_DIR}")).serve_forever()
-' </dev/null >> ${SERVER_LOG} 2>&1 &
-    sleep 0.1
-    if ! ${check} --retry ${START_RETRIES} --retry-connrefused --retry-delay 1 ${endpoint}; then
-      cat ${SERVER_LOG}
-      exit 1
-    fi
-  `);
-  if (exitCode === 0) return result.trim() === "reused";
-
-  const output = result.trim() || "no output";
-  logger.error(logger.fmt`Game server failed to start in sandbox ${sandbox.id}`, {
-    "sandbox.id": sandbox.id,
-    "server.log": output,
-  });
-  throw new Error(`Game server failed to start in sandbox ${sandbox.id}: ${output}`);
-}

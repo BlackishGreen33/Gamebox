@@ -1,4 +1,3 @@
-import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -7,8 +6,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { messages } from "@/i18n/messages";
 import { getLocale } from "@/i18n/server";
-import { getPublishedPreview } from "@/libs/daytona/published-preview";
-import { db, games } from "@/libs/db";
+import { goWeb } from "@/libs/go-web";
 import { logger } from "@/libs/observability";
 
 export const metadata: Metadata = {
@@ -21,18 +19,13 @@ export default async function PublishedGame({ params }: PageProps<"/play/[gameId
   const { gameId, shareId } = await params;
   if (!z.guid().safeParse(gameId).success || !z.uuidv4().safeParse(shareId).success) notFound();
 
-  const [game] = await db
-    .select({ sandboxId: games.sandboxId })
-    .from(games)
-    .where(eq(games.id, gameId))
-    .limit(1)
-    .catch(() => {
-      logger.warn("Could not look up the published game");
-      return [];
-    });
-  if (!game?.sandboxId) notFound();
-
-  const result = await getPublishedPreview(game.sandboxId, shareId);
+  const result = await goWeb(`/api/public-games/${gameId}/${shareId}`, undefined, "public")
+    .then((response) =>
+      response.ok
+        ? (response.json() as Promise<{ status: "unavailable" } | { status: "ready"; url: string }>)
+        : undefined,
+    )
+    .catch(() => logger.warn("Could not look up the published game"));
   if (!result) notFound();
 
   const { preview, retry } = messages[await getLocale()];

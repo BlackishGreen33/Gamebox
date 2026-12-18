@@ -181,7 +181,7 @@ func (a *App) uploadAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	linked, ok := a.scopedSandbox(w, r, session.OrgID, id)
+	linked, ok := a.scopedSandbox(w, r, session.OrgID, id, "Could not read game")
 	if !ok {
 		return
 	}
@@ -241,7 +241,7 @@ func (a *App) deleteGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	sandbox, ok := a.scopedSandbox(w, r, session.OrgID, id)
+	sandbox, ok := a.scopedSandbox(w, r, session.OrgID, id, "Could not read game")
 	if !ok {
 		return
 	}
@@ -263,13 +263,13 @@ func (a *App) deleteGame(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *App) scopedSandbox(w http.ResponseWriter, r *http.Request, orgID, id string) (string, bool) {
+func (a *App) scopedSandbox(w http.ResponseWriter, r *http.Request, orgID, id, failure string) (string, bool) {
 	if orgID == "" || !httpjson.IsGUID(id) {
 		httpjson.Error(w, http.StatusNotFound, "Game not found")
 		return "", false
 	}
 	if a.store == nil {
-		failed(w, r, "Could not read game", errNoStore)
+		failed(w, r, failure, errNoStore)
 		return "", false
 	}
 	sandbox, err := a.store.GameSandbox(r.Context(), orgID, id)
@@ -278,7 +278,7 @@ func (a *App) scopedSandbox(w http.ResponseWriter, r *http.Request, orgID, id st
 		return "", false
 	}
 	if err != nil {
-		failed(w, r, "Could not read game", err)
+		failed(w, r, failure, err)
 		return "", false
 	}
 	return sandbox, true

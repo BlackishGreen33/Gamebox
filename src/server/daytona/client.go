@@ -17,7 +17,8 @@ import (
 	"time"
 )
 
-const GameDir = "/home/daytona/game"
+const sandboxHome = "/home/daytona"
+const GameDir = sandboxHome + "/game"
 
 type Client struct {
 	api, key, target, snapshot string

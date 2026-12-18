@@ -12,9 +12,5 @@ export const gameVersionsSchema = z.object({
 
 export type GameVersions = z.infer<typeof gameVersionsSchema>;
 
-export const gameVersionActionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.enum(["confirm", "restore", "publish"]), revision }),
-  z.object({ action: z.literal("revoke"), shareId: z.uuidv4() }),
-]);
-
-export type GameVersionAction = z.infer<typeof gameVersionActionSchema>;
+export type GameVersionAction =
+  { action: "confirm" | "restore" | "publish"; revision: string } | { action: "revoke"; shareId: string };

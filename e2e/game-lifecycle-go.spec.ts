@@ -1,4 +1,9 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { expect, test } from "@playwright/test";
@@ -201,6 +206,195 @@ test("Game lifecycle calls Go, protects sandbox ownership and can retry cleanup"
     expect((await db.query("select id from games where id = $1", [withAsset])).rows).toEqual([]);
   } finally {
     if (server.listening) await promisify(server.close.bind(server))();
+    await fixture.clean();
+  }
+});
+
+test("Go preview, versions and public play keep the live game and text share separate", async ({
+  request,
+  page,
+  baseURL,
+}) => {
+  const fixture = await isolatedWorkspace();
+  const { db, orgA, orgB, gameA, gameB, anna } = fixture;
+  const port = Number(new URL(baseURL!).port) + 3;
+  const sandboxID = "old-sandbox";
+  const root = mkdtempSync(join(tmpdir(), "gamebox-go-version-"));
+  const gameDir = join(root, "game");
+  const files = join(gameDir, "index.html");
+  mkdirSync(gameDir);
+  writeFileSync(files, "<canvas>First game</canvas>");
+  const script = readFileSync(new URL("../src/libs/daytona/game-versions.py", import.meta.url), "utf8");
+  const version = (args: string[], input = script) =>
+    execFileSync("python3", ["-", gameDir, ...args], { input, encoding: "utf8" });
+  let stopped = true;
+  let previewReady = false;
+  let failPublic = true;
+  let versionError = false;
+  let signedPublic = 0;
+  const firstSignature = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const server = createServer(async (req, res) => {
+    const target = new URL(req.url ?? "/", baseURL);
+    const send = (value: unknown, status = 200) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(value));
+    };
+    calls.push(target.pathname);
+    const sandbox = `/api/sandbox/${sandboxID}`;
+    if (target.pathname === sandbox) {
+      return send({
+        id: sandboxID,
+        state: stopped ? "stopped" : "started",
+        toolboxProxyUrl: `http://127.0.0.1:${port}/toolbox`,
+      });
+    }
+    if (target.pathname === `${sandbox}/start` && req.method === "POST") {
+      stopped = false;
+      return send({});
+    }
+    if (target.pathname === `${sandbox}/ports/3000/signed-preview-url`) {
+      expect(target.searchParams.get("expiresInSeconds")).toBe("3600");
+      firstSignature.resolve();
+      return previewReady ? send({ url: "https://private.gamebox.test/?signature=fixture" }) : send({}, 425);
+    }
+    if (target.pathname === `${sandbox}/ports/3001/signed-preview-url`) {
+      expect(target.searchParams.get("expiresInSeconds")).toBe("3600");
+      signedPublic++;
+      return failPublic ? send({}, 503) : send({ url: "https://public.gamebox.test/" });
+    }
+    if (!target.pathname.endsWith("/process/execute")) return send({}, 404);
+    const { command } = JSON.parse((await body(req)).toString()) as { command: string };
+    const [first, ...lines] = command.trimEnd().split("\n");
+    const args = /^python3 - '[^']+' (.+) <<'GAMEBOX_VERSIONS_PY'$/.exec(first)?.[1];
+    if (args) {
+      if (versionError) return send({ exitCode: 1, result: "fixture provider error" });
+      const embedded = lines.slice(0, -1).join("\n");
+      expect(embedded).toBe(script);
+      return send({ exitCode: 0, result: version(args.split(" "), embedded) });
+    }
+    if (command.includes("http://localhost:3000/__gamebox_preview_health")) {
+      expect(command).toContain("ThreadingHTTPServer");
+      expect(command).toContain('"Cache-Control", "no-store"');
+      const result = previewReady ? "reused" : "";
+      await firstSignature.promise;
+      previewReady = true;
+      return send({ exitCode: 0, result });
+    }
+    expect(command).toContain("/.gamebox-versions/shared' 3001");
+    expect(command).toContain("class PublicGameHandler");
+    return send({ exitCode: 0, result: "" });
+  });
+  const headers = (org: string | null = orgA) => ({
+    authorization: `Bearer ${sessionToken(baseURL!, anna, org ?? undefined)}`,
+  });
+  const previewURL = `/api/games/${gameA}/preview`;
+  const versionURL = `/api/games/${gameA}/versions`;
+  const change = (action: object, org = orgA) => request.post(versionURL, { data: action, headers: headers(org) });
+  const readPreview = async () => {
+    const response = await request.get(previewURL, { headers: headers() });
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toBe("private, no-store");
+    return response.json();
+  };
+  const action = (type: string, revision: string) => ({ action: type, revision });
+  try {
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
+    await db.query("update games set sandbox_id = $2, messages = $3 where id = $1", [
+      gameA,
+      sandboxID,
+      JSON.stringify([{ id: "fixture-text", role: "user", parts: [{ type: "text", text: "Conversation only" }] }]),
+    ]);
+    for (const authHeaders of [{}, headers(null), headers(orgB)]) {
+      expect((await request.get(previewURL, { headers: authHeaders })).status()).toBe(404);
+      expect(
+        (await request.post(versionURL, { data: action("restore", "a".repeat(64)), headers: authHeaders })).status(),
+      ).toBe(404);
+    }
+    expect((await request.get("/api/games/not-a-uuid/preview", { headers: headers() })).status()).toBe(404);
+    expect((await request.get(`/api/games/${gameB}/preview`, { headers: headers(orgB) })).status()).toBe(409);
+    expect(
+      (
+        await request.post(`/api/games/${gameB}/versions`, {
+          data: action("restore", "a".repeat(64)),
+          headers: headers(orgB),
+        })
+      ).status(),
+    ).toBe(409);
+    expect(
+      (
+        await request.post(versionURL, { data: {}, headers: { ...headers(), "sec-fetch-site": "cross-site" } })
+      ).status(),
+    ).toBe(403);
+    expect((await request.post(versionURL, { data: "{}", headers: headers() })).status()).toBe(415);
+    expect((await change(action("restore", "invalid"))).status()).toBe(400);
+    expect((await change({ action: "revoke", shareId: "wrong" })).status()).toBe(400);
+    expect(calls).toEqual([]);
+
+    const first = await readPreview();
+    const firstRevision = first.versions.revision as string;
+    expect(new URL(first.url).searchParams.get("revision")).toBe(firstRevision);
+    expect(new URL(first.url).searchParams.get("signature")).toBe("fixture");
+    expect(calls).toContain(`/api/sandbox/${sandboxID}/start`);
+    expect(calls.filter((call) => call.includes("/ports/3000/"))).toHaveLength(2);
+    versionError = true;
+    expect(await readPreview()).not.toHaveProperty("versions");
+    versionError = false;
+    expect(await (await change(action("restore", firstRevision))).json()).toEqual({ error: "unavailable" });
+    expect((await change(action("confirm", firstRevision))).status()).toBe(200);
+    const publish = await change(action("publish", firstRevision));
+    expect(publish.status()).toBe(200);
+    const { shareId } = (await publish.json()).versions;
+    writeFileSync(files, "<canvas>Unpublished edit</canvas>");
+    expect(await (await change(action("restore", firstRevision))).json()).toEqual({ error: "stale" });
+    const revision = (await readPreview()).versions.revision;
+    const lease = randomUUID();
+    version(["claim-write", lease]);
+    expect(await (await change(action("restore", revision))).json()).toEqual({ error: "busy" });
+    version(["release-write", lease]);
+    expect((await change(action("restore", revision))).status()).toBe(200);
+    expect(readFileSync(files, "utf8")).toBe("<canvas>First game</canvas>");
+    expect(readFileSync(join(root, ".gamebox-versions", "shared", shareId, "index.html"), "utf8")).toBe(
+      "<canvas>First game</canvas>",
+    );
+    const textShare = await request.post("/api/conversations", {
+      data: { action: "share", gameId: gameA },
+      headers: headers(),
+    });
+    expect(textShare.status()).toBe(200);
+    const { id: textID } = await textShare.json();
+    expect(await (await request.get(`/api/conversation-shares/${textID}`)).json()).toEqual({
+      title: "Game A",
+      transcript: [{ role: "user", text: "Conversation only" }],
+    });
+    expect((await request.get(`/api/conversation-shares/${shareId}`)).status()).toBe(404);
+    expect((await request.get(`/api/public-games/${gameA}/${textID}`)).status()).toBe(404);
+    expect(signedPublic).toBe(0);
+    expect((await request.get(`/api/public-games/${gameA}/${shareId}`)).headers()["referrer-policy"]).toBe(
+      "no-referrer",
+    );
+    expect(signedPublic).toBe(2);
+
+    await page.route("https://**/*", (route) => route.abort());
+    await page.setExtraHTTPHeaders({ "accept-language": "en-US" });
+    const publicPath = `/play/${gameA}/${shareId}`;
+    expect((await page.goto(publicPath))?.status()).toBe(200);
+    await expect(page.locator("iframe")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    failPublic = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.locator("iframe")).toHaveAttribute("src", `https://public.gamebox.test/${shareId}/`);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
+    await expect(page.getByText("Conversation only")).toHaveCount(0);
+    expect((await change({ action: "revoke", shareId }, orgB)).status()).toBe(404);
+    expect((await change({ action: "revoke", shareId })).status()).toBe(200);
+    expect((await page.reload())?.status()).toBe(404);
+    expect((await request.get(`/api/conversation-shares/${textID}`)).status()).toBe(200);
+  } finally {
+    await page.close();
+    server.closeAllConnections();
+    if (server.listening) await promisify(server.close.bind(server))();
+    rmSync(root, { recursive: true, force: true });
     await fixture.clean();
   }
 });

@@ -8,13 +8,6 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "4.25mb" },
   },
   reactCompiler: true,
-  serverExternalPackages: ["@daytona/sdk"],
-  outputFileTracingIncludes: {
-    "/": ["./src/libs/games/runtime/**/*"],
-    "/games/*": ["./src/libs/games/runtime/**/*", "./src/libs/daytona/game-versions.py"],
-    "/api/games/*/*": ["./src/libs/daytona/game-versions.py"],
-    "/play/*/*": ["./src/libs/daytona/*.py"],
-  },
 };
 
 export default withSentryConfig(nextConfig, {

@@ -47,6 +47,12 @@ func (s *Store) GameSandbox(ctx context.Context, orgID, id string) (string, erro
 	return sandbox, err
 }
 
+func (s *Store) PublishedGameSandbox(ctx context.Context, id string) (string, error) {
+	var sandbox string
+	err := s.pool.QueryRow(ctx, "select coalesce(sandbox_id, '') from games where id = $1", id).Scan(&sandbox)
+	return sandbox, err
+}
+
 func (s *Store) LinkSandbox(ctx context.Context, orgID, gameID, sandboxID string) (bool, error) {
 	var linked bool
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

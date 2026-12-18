@@ -55,6 +55,9 @@ func (a *App) handler() http.Handler {
 	mux.Handle("POST /api/games", a.verify.Wrap(a.createGame))
 	mux.Handle("POST /api/games/{id}/assets", a.verify.Wrap(a.uploadAsset))
 	mux.Handle("DELETE /api/games/{id}", a.verify.Wrap(a.deleteGame))
+	mux.Handle("GET /api/games/{id}/preview", a.verify.Wrap(a.preview))
+	mux.Handle("POST /api/games/{id}/versions", a.verify.Wrap(a.changeVersion))
+	mux.HandleFunc("GET /api/public-games/{gameId}/{shareId}", a.publicGame)
 	return mux
 }
 
