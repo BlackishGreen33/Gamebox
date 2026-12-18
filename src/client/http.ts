@@ -1,7 +1,7 @@
-import { hc } from "hono/client";
+import type { ChatSessionPersistedState } from "@trigger.dev/sdk/chat";
+import type { UIMessage } from "ai";
 import { z } from "zod";
 
-import type { ChatRecoveryRoute } from "@/app/api/games/[id]/chat/route";
 import type { SidebarChange } from "@/libs/games/sidebar-change";
 import { type GameVersionAction, gameVersionsSchema } from "@/libs/games/version-contract";
 
@@ -9,7 +9,25 @@ const previewSchema = z.object({ url: z.url({ protocol: /^https$/ }), versions: 
 const previewErrorSchema = z.object({ error: z.string() });
 const versionsResponseSchema = z.object({ versions: gameVersionsSchema });
 
-export const recoverChat = hc<ChatRecoveryRoute>("").api.games[":id"].chat.$get;
+export type ChatRecovery = {
+  messages: UIMessage[];
+  hasPreview: boolean;
+  phase: "start" | "sessionClosed" | "queued" | "waitingForWorker" | "idle" | "stopped" | "turnFailed";
+  received: boolean;
+  session?: ChatSessionPersistedState;
+  failedInputSeq?: number;
+};
+
+export async function recoverChat(
+  gameId: string,
+  pendingDelivery: string | undefined,
+  signal: AbortSignal,
+): Promise<ChatRecovery> {
+  const query = pendingDelivery ? `?${new URLSearchParams({ pendingDelivery })}` : "";
+  const response = await fetch(`/api/games/${encodeURIComponent(gameId)}/chat${query}`, { signal });
+  if (!response.ok) throw new Error(`Chat recovery failed (${response.status})`);
+  return response.json();
+}
 
 export class PreviewRequestError extends Error {
   constructor(

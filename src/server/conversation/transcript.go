@@ -98,12 +98,17 @@ func Fork(messages []Message) []Message {
 				parts = append(parts, part)
 			}
 		}
+		options := ChatOptions(message.Metadata)
+		delete(options, "gameboxAsset")
 		fork = append(fork, Message{
 			ID: message.ID, Role: line.Role, Parts: parts,
-			Metadata: message.Metadata.Select("gameboxMode", "gameboxSentAt", "gameboxReferences"),
+			Metadata: options,
 		})
 	}
 	if len(fork) > 0 {
+		if fork[len(fork)-1].Metadata == nil {
+			fork[len(fork)-1].Metadata = make(Object)
+		}
 		fork[len(fork)-1].Metadata["gameboxTurnOutcome"] = NewObject("idle")
 	}
 	return fork

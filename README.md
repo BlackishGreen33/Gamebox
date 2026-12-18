@@ -164,7 +164,7 @@ Trigger.dev 的 [Development 分支](https://trigger.dev/docs/deployment/dev-bra
 
 | 环节 | 正式站配置 |
 | --- | --- |
-| Vercel Production | Web 使用分支所属开发者的 Development `TRIGGER_SECRET_KEY`，并设置 `TRIGGER_PREVIEW_BRANCH=gamebox-vercel`。创建会话、续签和[读取恢复事件](./src/libs/games/chat-recovery.ts)都指向这个分支，优先于 Vercel 的 Git 分支名 `main`。浏览器只拿到当前会话的短期令牌。 |
+| Vercel Production | Web 使用分支所属开发者的 Development `TRIGGER_SECRET_KEY`，并设置 `TRIGGER_PREVIEW_BRANCH=gamebox-vercel`。创建会话、续签和[读取恢复事件](./src/server/jobs/recovery.go)都指向这个分支，优先于 Vercel 的 Git 分支名 `main`。浏览器只拿到当前会话的短期令牌。 |
 | 阿里云 Worker | systemd 服务 `gamebox-trigger-dev.service` 在独立发布目录运行 `pnpm exec trigger dev --branch gamebox-vercel --env-file .env.local --skip-update-check`。这个分支仅供该服务器接单。 |
 
 **`gamebox-vercel` 承载正式流量。** 开发者不归档它，也不用本机 Worker 接单。清理 Git 分支、移除 worktree 和迁移 Web 后端都保留这条路径。正式发布不运行 `pnpm trigger:deploy`，切换到 Trigger.dev Production 需要单独决定。

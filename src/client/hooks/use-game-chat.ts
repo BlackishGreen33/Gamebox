@@ -207,12 +207,7 @@ export function useGameChat({
       try {
         const pending = unsent.current;
         const pendingId = chatDeliveryId(pending);
-        const response = await recoverChat(
-          { param: { id: gameId }, query: { pendingDelivery: pendingId } },
-          { init: { signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) } },
-        );
-        if (!response.ok) throw new Error(`Chat recovery failed (${response.status})`);
-        const snapshot = await response.json();
+        const snapshot = await recoverChat(gameId, pendingId, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
 
         if (snapshot.phase === "sessionClosed") {
           if (!signal.aborted) setPhase("sessionClosed");
@@ -224,7 +219,7 @@ export function useGameChat({
           : [];
         if (signal.aborted) return;
 
-        const session = "session" in snapshot ? snapshot.session : undefined;
+        const { session } = snapshot;
         onRestore(restoredMessages, snapshot.hasPreview);
         if (!transport.current) restoredSession.current = session;
         else if (session) transport.current.setSession(gameId, session);
@@ -330,22 +325,19 @@ export function useGameChat({
       const { lastChunkAt } = currentDelivery;
       if (inputSeq !== undefined && performance.now() - (lastChunkAt || waitStartedAt) >= STREAM_STATUS_INTERVAL_MS) {
         try {
-          const response = await recoverChat(
-            { param: { id: gameId }, query: {} },
-            { init: { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) } },
+          const snapshot = await recoverChat(
+            gameId,
+            undefined,
+            AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
           );
-          if (response.ok) {
-            const snapshot = await response.json();
-            if (
-              "failedInputSeq" in snapshot &&
-              snapshot.failedInputSeq === inputSeq &&
-              transport.current?.getSession(gameId)?.activeInputSeq === inputSeq &&
-              currentDelivery.lastChunkAt === lastChunkAt &&
-              stillWaiting()
-            ) {
-              endWait("turnFailed");
-              return;
-            }
+          if (
+            snapshot.failedInputSeq === inputSeq &&
+            transport.current?.getSession(gameId)?.activeInputSeq === inputSeq &&
+            currentDelivery.lastChunkAt === lastChunkAt &&
+            stillWaiting()
+          ) {
+            endWait("turnFailed");
+            return;
           }
         } catch {
           // A missed status check does not change the live stream.

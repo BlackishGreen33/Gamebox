@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"gamebox/src/server/conversation"
@@ -12,8 +11,6 @@ import (
 	"gamebox/src/server/jstext"
 	"gamebox/src/server/store"
 )
-
-var messageID = regexp.MustCompile(`^[\w-]{1,128}$`)
 
 type referenceInput struct {
 	GameID    string          `json:"gameId"`
@@ -23,7 +20,7 @@ type referenceInput struct {
 func (input referenceInput) parse() (conversation.Reference, bool) {
 	var cutoff string
 	if !httpjson.IsGUID(input.GameID) ||
-		(len(input.MessageID) > 0 && (json.Unmarshal(input.MessageID, &cutoff) != nil || !messageID.MatchString(cutoff))) {
+		(len(input.MessageID) > 0 && (json.Unmarshal(input.MessageID, &cutoff) != nil || !conversation.ValidMessageID(cutoff))) {
 		return conversation.Reference{}, false
 	}
 	return conversation.Reference{GameID: strings.ToLower(input.GameID), MessageID: cutoff}, true
