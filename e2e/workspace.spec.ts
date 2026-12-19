@@ -414,17 +414,32 @@ test("the project guide opens in a new tab and keeps the draft and live preview"
   await trigger.press("Enter");
   const guide = await opened;
   await expect(guide).toHaveURL(/\/project-guide$/);
+  await expect(guide).toHaveTitle(en.projectGuide.title);
   await expect(guide.getByRole("heading", { name: en.projectGuide.title, exact: true })).toBeVisible();
   const architecture = guide.getByRole("figure", { name: en.projectGuide.architecture });
+  await expect(architecture.getByRole("img", { name: en.projectGuide.mapAlt })).toBeVisible();
   for (const service of [
     "Vercel Web",
-    "Trigger.dev Development",
+    "Go API",
+    "Node SDK",
+    "Trigger.dev",
+    "Development",
+    "gamebox-vercel",
     "Alibaba Cloud Worker",
     "Clerk",
     "Neon Postgres",
     "Daytona",
   ]) {
-    await expect(architecture.getByText(service, { exact: true })).toBeVisible();
+    await expect(architecture.getByText(service, { exact: true }).filter({ visible: true })).toBeVisible();
+  }
+  for (const flow of ["build", "resume", "play", "all"] as const) {
+    const button = architecture.getByRole("button", { name: en.projectGuide[flow], exact: true });
+    await button.press("Enter");
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(architecture.getByRole("button", { pressed: true })).toHaveCount(1);
+    await expect(architecture.locator("figcaption")).toHaveText(
+      flow === "all" ? en.projectGuide.description : en.projectGuide[`${flow}Text`],
+    );
   }
   await guide.close();
   await expect(trigger).toBeFocused();
@@ -458,7 +473,16 @@ for (const locale of ["zh-CN", "zh-TW"] as const) {
       await trigger.tap();
       const guide = await opened;
       await expect(guide.getByRole("heading", { name: messages.projectGuide.title, exact: true })).toBeVisible();
-      await expect(guide.getByText(messages.projectGuide.workerTitle, { exact: true })).toBeVisible();
+      await expect(guide).toHaveTitle(`${messages.projectGuide.title} | Gamebox`);
+      await expect(
+        guide.getByText(messages.projectGuide.workerTitle, { exact: true }).filter({ visible: true }),
+      ).toBeVisible();
+      await guide.getByRole("button", { name: messages.projectGuide.play, exact: true }).tap();
+      await expect(guide.locator("figcaption")).toHaveText(messages.projectGuide.playText);
+      await guide.getByRole("link", { name: messages.projectGuide.tabMemory, exact: true }).tap();
+      await expect(guide.getByRole("heading", { name: messages.projectGuide.memory })).toBeInViewport();
+      await expect(guide.getByText(messages.projectGuide.shortBody)).toBeVisible();
+      await expect(guide.getByText(messages.projectGuide.longBody)).toBeVisible();
       await expect(guide.getByText(messages.projectGuide.shares)).toBeVisible();
       expect(await guide.locator("html").evaluate((html) => html.scrollWidth)).toBeLessThanOrEqual(390);
       await guide.close();

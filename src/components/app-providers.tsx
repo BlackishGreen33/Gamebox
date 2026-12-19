@@ -18,6 +18,7 @@ const clerkAppearance = { theme: shadcn };
 function PageTitle() {
   const pathname = usePathname();
   const { messages } = useI18n();
+  if (pathname === "/project-guide") return null;
   const title =
     pathname === "/settings" ? messages.settings.title : pathname === "/billing" ? messages.billing.title : undefined;
   return <title>{title ? `${title} | Gamebox` : messages.metadata.title}</title>;

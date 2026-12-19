@@ -1,174 +1,128 @@
-import {
-  ArrowLeftIcon,
-  ArrowUpRightIcon,
-  BoxesIcon,
-  CloudIcon,
-  CpuIcon,
-  DatabaseIcon,
-  GlobeIcon,
-  RadioIcon,
-  ServerIcon,
-  ShieldCheckIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ArrowUpRightIcon, BotIcon, BoxIcon, BrainIcon } from "lucide-react";
 import Link from "next/link";
-import type { CSSProperties } from "react";
 
 import { GameboxLogo } from "@/components/gamebox-logo";
 import { messages } from "@/i18n/messages";
 import { getLocale } from "@/i18n/server";
 
+import { Architecture } from "./architecture";
+
 export async function generateMetadata() {
-  const { projectGuide } = messages[await getLocale()];
-  return { title: `${projectGuide.title} | Gamebox`, description: projectGuide.description };
+  const locale = await getLocale();
+  const { title, description } = messages[locale].projectGuide;
+  return { title: locale === "en-US" ? title : `${title} | Gamebox`, description };
 }
 
 export default async function ProjectGuidePage() {
   const { projectGuide: guide } = messages[await getLocale()];
-  const services = [
-    { name: guide.browserTitle, detail: guide.browser, icon: GlobeIcon, bounds: [30, 35, 240, 96] },
-    { name: "Vercel Web", detail: guide.web, icon: ServerIcon, bounds: [363, 30, 274, 123] },
-    { name: "Clerk", detail: guide.clerk, icon: ShieldCheckIcon, bounds: [750, 35, 220, 96] },
+  const sections = [
     {
-      name: "Trigger.dev Development",
-      detail: guide.dispatcher,
-      code: "gamebox-vercel",
-      icon: RadioIcon,
-      bounds: [30, 216, 240, 116],
+      id: "agent",
+      title: guide.agent,
+      icon: BotIcon,
+      link: guide.tabAgent,
+      items: [
+        [guide.modes, guide.modesBody],
+        [guide.sequence, guide.sequenceBody],
+      ],
     },
     {
-      name: guide.workerTitle,
-      detail: guide.worker,
-      code: "gamebox-trigger-dev.service",
-      icon: CloudIcon,
-      bounds: [363, 215, 274, 124],
+      id: "memory",
+      title: guide.memory,
+      icon: BrainIcon,
+      link: guide.tabMemory,
+      items: [
+        [guide.short, guide.shortBody],
+        [guide.long, guide.longBody],
+      ],
     },
-    { name: "Neon Postgres", detail: guide.neon, icon: DatabaseIcon, bounds: [750, 169, 220, 98] },
-    { name: "Daytona", detail: guide.daytona, icon: BoxesIcon, bounds: [750, 318, 220, 98] },
-    { name: guide.modelTitle, detail: guide.model, icon: CpuIcon, bounds: [363, 391, 274, 79] },
+    {
+      id: "sandbox",
+      title: guide.sandbox,
+      icon: BoxIcon,
+      link: guide.tabSandbox,
+      items: [
+        [guide.checkpoint, guide.checkpointBody],
+        [guide.versions, guide.shares, "versions"],
+      ],
+    },
   ];
 
   return (
     <>
       <header className="border-b bg-card">
-        <div className="mx-auto flex min-h-12 max-w-6xl items-center justify-between gap-4 px-4 sm:px-8">
-          <Link href="/" className="flex min-h-9 items-center gap-2 rounded-md font-logo pointer-coarse:min-h-11">
-            <GameboxLogo className="size-5" />
-            Gamebox
-          </Link>
+        <div className="mx-auto flex min-h-14 max-w-[1136px] flex-wrap items-center justify-between gap-x-3 px-4 text-sm sm:px-7">
+          <div className="flex items-center gap-3">
+            <Link href="/" prefetch={false} className="flex min-h-11 items-center gap-2 font-logo text-base">
+              <GameboxLogo className="size-5" /> Gamebox
+            </Link>
+            <h1 className="border-l pl-3 text-muted-foreground">{guide.title}</h1>
+          </div>
+          <nav
+            aria-label={guide.title}
+            className="flex items-center gap-x-5 max-md:order-last max-md:w-full max-md:justify-between max-sm:flex-wrap max-sm:gap-x-2"
+          >
+            {[["architecture", guide.tabArchitecture], ...sections.map(({ id, link }) => [id, link])].map(
+              ([id, label]) => (
+                <a
+                  key={id}
+                  href={`#${id}`}
+                  className="flex min-h-11 items-center text-muted-foreground hover:text-foreground"
+                >
+                  {label}
+                </a>
+              ),
+            )}
+          </nav>
           <Link
             href="/"
-            className="flex min-h-9 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
+            prefetch={false}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 text-muted-foreground hover:text-foreground"
           >
-            <ArrowLeftIcon aria-hidden className="size-4" /> {guide.workspace}
+            <ArrowLeftIcon aria-hidden className="size-4" />{" "}
+            <span className="max-[409px]:sr-only md:max-[930px]:sr-only">{guide.workspace}</span>
           </Link>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 pt-9 pb-16 sm:px-8 sm:pt-12">
-        <h1 className="text-3xl font-semibold tracking-tight">{guide.title}</h1>
-        <p className="mt-2 max-w-prose leading-relaxed text-muted-foreground">{guide.description}</p>
-        <nav aria-label={guide.title} className="mt-4 flex flex-wrap gap-x-5 text-sm text-muted-foreground">
-          {[
-            ["architecture", guide.architecture],
-            ["memory", guide.memory],
-            ["versions", guide.versions],
-          ].map(([id, label]) => (
-            <a
-              key={id}
-              href={`#${id}`}
-              className="inline-flex min-h-8 items-center hover:text-foreground pointer-coarse:min-h-11"
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
-
-        <section id="architecture" aria-labelledby="architecture-title" className="mt-8 scroll-mt-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-x-4">
-            <h2 id="architecture-title" className="text-xl font-semibold">
-              {guide.architecture}
+      <main className="mx-auto max-w-[1136px] px-4 pt-5 pb-12 sm:px-7 sm:pt-8">
+        <Architecture guide={guide} />
+        <section aria-labelledby="highlights" className="mt-8">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="highlights" className="text-xl font-semibold tracking-tight">
+              {guide.highlights}
             </h2>
             <a
               href="https://github.com/BlackishGreen33/Gamebox/blob/main/README.md#部署"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11"
+              className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
             >
               {guide.deployment} <ArrowUpRightIcon aria-hidden className="size-4" />
             </a>
           </div>
-
-          <figure aria-labelledby="architecture-title" className="overflow-hidden rounded-xl border bg-card">
-            <div className="relative lg:h-[31.25rem]">
-              <svg
-                viewBox="0 0 1000 500"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-                className="absolute inset-0 hidden size-full text-muted-foreground/60 lg:block"
+          <div className="mt-3 grid gap-6 border-y py-6 md:grid-cols-3 md:gap-0 md:divide-x">
+            {sections.map(({ id, title, icon: Icon, items }) => (
+              <section
+                key={id}
+                id={id}
+                className="scroll-mt-6 space-y-3 text-sm leading-[1.7] md:px-6 md:first:pl-0 md:last:pr-0"
               >
-                <g fill="none" stroke="currentColor" strokeWidth="1.25">
-                  <path d="M270 79H363 M150 131V216 M363 118H314V237H270 M270 271H363" />
-                  <path d="M637 69H750 M637 128H695V356H750 M695 206H750 M637 268H695 M500 339V391" />
-                  <path d="M30 86H15V486H860V416" strokeDasharray="5 5" />
-                </g>
-                <circle cx="695" cy="206" r="2.5" fill="currentColor" />
-                <circle cx="695" cy="268" r="2.5" fill="currentColor" />
-              </svg>
-              <ul className="grid gap-2.5 p-3 sm:grid-cols-2 sm:p-4 lg:block lg:p-0">
-                {services.map(({ name, detail, code, icon: Icon, bounds: [x, y, width, height] }) => (
-                  <li
-                    key={name}
-                    style={
-                      {
-                        "--x": `${x / 10}%`,
-                        "--y": `${y / 5}%`,
-                        "--w": `${width / 10}%`,
-                        "--h": `${height / 5}%`,
-                      } as CSSProperties
-                    }
-                    className="rounded-lg border bg-background p-3 lg:absolute lg:top-(--y) lg:left-(--x) lg:min-h-(--h) lg:w-(--w)"
-                  >
-                    <div className="flex items-start gap-2 font-semibold">
-                      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
-                      <span>{name}</span>
+                <h3 className="flex items-center gap-2 text-base font-semibold">
+                  <Icon size={19} aria-hidden className="shrink-0 text-primary" />
+                  {title}
+                </h3>
+                <dl className="space-y-3">
+                  {items.map(([label, detail, anchor]) => (
+                    <div key={label} id={anchor}>
+                      <dt className="font-medium">{label}</dt>
+                      <dd className="mt-0.5 text-muted-foreground">{detail}</dd>
                     </div>
-                    {code && <code className="mt-1 block text-xs text-muted-foreground">{code}</code>}
-                    <p className="mt-1 text-sm leading-snug text-muted-foreground">{detail}</p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <figcaption className="grid gap-4 border-t px-4 py-4 text-sm leading-relaxed text-muted-foreground lg:grid-cols-3 lg:px-6">
-              <p>{guide.stream}</p>
-              <p>{guide.dataAccess}</p>
-              <p>
-                <span aria-hidden className="mr-2 hidden w-5 border-t border-dashed align-middle lg:inline-block" />
-                {guide.previewLink}
-              </p>
-            </figcaption>
-          </figure>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
         </section>
-
-        <div className="mt-9 grid gap-8 lg:grid-cols-2 lg:gap-10">
-          <section id="memory" aria-labelledby="memory-title" className="scroll-mt-4 space-y-3">
-            <h2 id="memory-title" className="text-xl font-semibold">
-              {guide.memory}
-            </h2>
-            <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
-              <p>{guide.draft}</p>
-              <p>{guide.history}</p>
-              <p>{guide.references}</p>
-            </div>
-          </section>
-          <section id="versions" aria-labelledby="versions-title" className="scroll-mt-4 space-y-3">
-            <h2 id="versions-title" className="text-xl font-semibold">
-              {guide.versions}
-            </h2>
-            <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
-              <p>{guide.play}</p>
-              <p>{guide.shares}</p>
-            </div>
-          </section>
-        </div>
       </main>
     </>
   );

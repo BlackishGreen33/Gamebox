@@ -13,32 +13,65 @@
 
 ## 目录
 
-- [为什么做 Gamebox](#为什么做-gamebox)
+- [系统架构](#系统架构)
 - [功能](#功能)
 - [界面设计规范](./DESIGN.md)
 - [技术栈](#技术栈)
 - [本地启动](#本地启动)
 - [环境变量](#环境变量)
 - [Agent 与记忆](#agent-与记忆)
+- [沙箱与版本](#沙箱与版本)
 - [预览 API](#预览-api)
 - [开发与测试](#开发与测试)
 - [部署](#部署)
 - [项目结构](#项目结构)
 
-## 为什么做 Gamebox
+## 系统架构
 
-有个学生想做一款游戏。夜里，一只飞蛾要穿过满是路灯的城市回家。她知道想做出什么感觉，但得亲手玩一遍，才知道沿着灯光找路好不好玩。
+Gamebox 把一款游戏的对话、文件和可玩版本分开管理。对话保存在 Neon，工作文件和已确认的版本保存在 Daytona。恢复游戏文件会保留原对话，继续编辑也不会改动已经发布的试玩副本。
 
-在 Gamebox 里，Agent 会问清那些影响玩法的决定，把想法做成可以试玩的版本。试玩后，她说「保留慢慢滑翔的手感，让最亮的灯变成陷阱」。Agent 会读当前的游戏文件，把已有的关卡改给她继续试。
+[项目说明](https://gamebox-sable.vercel.app/project-guide)可以分别查看生成、断线恢复和试玩三条路径。工作区侧栏的同名入口在新标签页打开。
 
-我们希望有游戏点子的人都能尽早玩到自己的作品。网页承载对话和试玩。两次试玩之间，Agent 负责读代码、修改规则和更新游戏。
+```mermaid
+flowchart TB
+  UI["浏览器工作区"]
+  subgraph web["Vercel · Next.js"]
+    Node["Node SDK"]
+    Go["Go API"]
+    Node -->|校验权限| Go
+  end
+  Session["Trigger.dev Development<br/>gamebox-vercel"]
+  Worker["阿里云 Worker<br/>game-chat"]
+  Auth["Clerk"]
+  DB[("Neon Postgres")]
+  Model["模型服务"]
+  Sandbox["Daytona 沙箱"]
+  UI -->|请求| Go
+  UI -->|请求会话| Node
+  Go -->|身份与组织| Auth
+  Node -->|创建会话与签发令牌| Session
+  UI <-->|消息与事件| Session
+  Go -->|恢复| Session
+  Session <-->|任务与结果| Worker
+  Worker <-->|AI SDK| Model
+  Worker <-->|Drizzle| DB
+  Go <-->|pgx| DB
+  Worker <-->|读写文件| Sandbox
+  Go -->|预览与版本| Sandbox
+  UI -->|直连试玩| Sandbox
+  style Worker fill:#a84d32,color:#fff,stroke:#a84d32
+```
+
+Vercel 上的 Go API 管理组织权限、额度、会话恢复、附件和游戏版本。Node SDK 在 Go 授权后创建 Trigger.dev 会话并签发短期令牌，浏览器直接与 Trigger.dev 收发消息。
+
+正式站由 Trigger.dev **Development** 分支 `gamebox-vercel` 调度，阿里云的 `game-chat` Worker 执行模型调用和工具。Web 与 Worker [分别发布](#部署)。
 
 ## 功能
 
 | 功能         | 说明                                                                                   |
 | ------------ | -------------------------------------------------------------------------------------- |
 | 澄清玩法     | 碰到会影响游戏的设计选择时，Agent 一次只问一个问题。                                   |
-| 制作游戏     | Agent 需要读取或修改游戏文件时，才创建独立的 Daytona 沙箱。                           |
+| 制作游戏     | 首次操作文件或上传模型时，创建独立的 Daytona 沙箱。                           |
 | 3D 资产      | 上传 Blender 导出的 GLB 或 glTF，也可让 Agent 用 Blender 生成低多边形模型，或直接用 Three.js 搭建场景。 |
 | 浏览器试玩   | 桌面端可收起或拖动游戏预览，手机端可在聊天与预览之间切换。                               |
 | 迭代修改     | Agent 读取已有文件，再按新要求修改。                                                   |
@@ -61,7 +94,7 @@
 
 TypeScript 6 和 ESLint 9 与当前 Next.js 的 lint 插件配套使用。Node.js 类型声明与 24.x 运行时一致。
 
-工作区侧栏的「项目说明」在新标签页打开架构图、对话记忆、跨对话引用和版本说明。项目使用既有的 shadcn/ui 组件、Base UI 无障碍基础和 Lucide 图标。游戏模板从 CDN 加载 Three.js。 [界面规范](./DESIGN.md) · [Three.js 许可证](https://github.com/mrdoob/three.js/blob/dev/LICENSE)
+项目使用既有的 shadcn/ui 组件、Base UI 无障碍基础和 Lucide 图标。游戏模板从 CDN 加载 Three.js。 [界面规范](./DESIGN.md) · [Three.js 许可证](https://github.com/mrdoob/three.js/blob/dev/LICENSE)
 
 ## 本地启动
 
@@ -100,7 +133,7 @@ Web 应用和开发 Worker 都读取 `.env.local`。[.env.example](./.env.exampl
 | Daytona     | `DAYTONA_API_KEY`                                       | 在有权使用 v0 沙箱的 Daytona 组织下创建 API Key。Gamebox 用它创建、启动和删除沙箱，并签发试玩链接。[API 密钥](https://www.daytona.io/docs/en/api-keys/) · [SDK 文档](https://www.daytona.io/docs/en/typescript-sdk/)                              |
 | 模型服务    | `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`     | 从服务商获取 API 地址、密钥和准确的模型 ID。模型需要通过 Chat Completions 支持流式输出和工具调用。[兼容服务配置](https://ai-sdk.dev/providers/openai-compatible-providers)                                                                        |
 
-`OPENAI_BASE_URL` 填 API 前缀，例如 `https://api.openai.com/v1`。Gamebox 会拼接 `/chat/completions`。游戏 Agent 和自动生成标题都使用 `OPENAI_MODEL`。更新模型配置后，重启 Web 和开发 Worker。
+`OPENAI_BASE_URL` 填模型服务的 API 前缀。Gamebox 会拼接 `/chat/completions`。游戏 Agent 和自动生成标题都使用 `OPENAI_MODEL`。更新模型配置后，重启 Web 和开发 Worker。
 
 要启用 Blender 工具，可以用仓库的 Dockerfile 创建 Daytona 容器快照。
 
@@ -116,35 +149,40 @@ Sentry 是可选服务。在 Sentry 项目的 **Client Keys (DSN)** 页面获取
 
 ## Agent 与记忆
 
-Gamebox 在 [Worker](./src/trigger/chat.ts) 和[游戏模块](./src/libs/games/)中定义 Agent 的指令和工具。Trigger.dev 运行聊天会话，AI SDK 调用所配置的模型生成回复和工具调用，Daytona 保存游戏文件并提供预览。
+### Agent 如何选择和执行工具
 
-每个游戏有独立的对话和记忆。Worker 每轮从 Postgres 读取该游戏的消息，并保存新消息和流游标。重新打开游戏时，可以接着看进度或继续修改。Agent 也会读取当前的游戏文件，了解上一次做到哪里。
+[game-chat](./src/trigger/chat.ts) 按游戏 ID 绑定工具，每轮读取最新一条用户消息的模式。问答关闭所有工具。计划只允许 `ask_player`，一次确认一个设计选择。
 
-输入框可以选择自动、问答、计划或制作模式。问答模式直接回复文字。计划模式可以向玩家确认玩法。制作模式允许 Agent 使用文件与 Blender 工具。首次操作游戏文件或上传模型时，Gamebox 会创建 Daytona 沙箱。
+自动模式可以回答、规划或制作，制作模式以本轮实现为目标。自动和制作模式加载[游戏制作指令](./src/libs/games/skills/build-browser-game/SKILL.md)，允许读写文件和调用 Blender。
 
-在输入框附加 4 MB 以内的 GLB 或内嵌资源的 glTF 2.0，即可把 Blender 导出的模型交给 Agent。`create_blender_asset` 用 Blender 生成低模。`optimize_blender_asset` 为上传的静态不透明模型重新展开 UV、对齐底部中心并烘焙光照，另外导出带 WebP 贴图的 Draco GLB。动画和骨架用原始导出文件载入。`inspect_blender_asset` 检查主角的网格、UV 和原点。这些工具在游戏沙箱内调用 Blender。
+每轮最多执行 48 步。工具调用串行执行，后一次读取能看到前一次写入。开启额度计费后，Worker 按模型返回的每步用量记账。
+
+### 记忆与断线恢复
+
+| 范围 | 数据和处理方式 |
+| --- | --- |
+| 短期记忆 | Worker 按消息 ID 合并历史和新输入。从最近的用户消息往前取最多 8 个不同的附件路径。文件被工具改写后，[模型输入](./src/libs/games/tools.ts)中的旧读取结果替换为重读提示，原对话保留。 |
+| 长期记忆 | 每款游戏对应一个对话。Worker 每轮从 Neon 读取历史，开始时保存合并后的消息，结束时将回复和最后的事件 ID [一起写回游戏记录](./src/libs/games/chat-store.ts)。 |
+| 断线恢复 | [Go 恢复逻辑](./src/server/jobs/recovery.go)比较已保存的消息、游标、Trigger.dev 事件和待确认的投递 ID，决定补播、等待还是报告失败。 |
+| 跨对话引用 | 玩家主动引用同一组织下的对话，每次最多 4 段。可指定截止消息，每段保留可见文字末尾最多 6,000 个 UTF-16 代码单元。[摘录规则](./src/server/conversation/transcript.go) |
+
+## 沙箱与版本
+
+- **写入隔离。** 首次操作文件或上传模型时，Gamebox 为该游戏创建独立的 Daytona 沙箱。Agent 编辑和附件上传共用写入租约，版本操作检查同一租约。
+- **确认可玩版本。** [预览组件](./src/components/preview/chat-preview.tsx)收到首帧信号后，带上本次预览的文件版本请求确认。[版本脚本](./src/libs/daytona/game-versions.py)检查是否仍有写入、版本是否一致、文件是否可保存。首帧只证明游戏已开始渲染，玩法和操作仍需实际试玩。
+- **恢复和发布。** 沙箱保留最近两个内容不同的已确认版本。恢复只替换游戏文件。工作区通过有时效的签名地址访问 3000 端口。公开试玩从 3001 端口读取已发布的固定副本。分享对话独立保存文字快照。
+
+### 3D 资产
+
+在输入框附加 4 MB 以内的 GLB 或内嵌资源的 glTF 2.0。以下工具在游戏沙箱内调用 Blender。
+
+| 工具 | 操作 |
+| --- | --- |
+| `create_blender_asset` | 生成低多边形模型。 |
+| `inspect_blender_asset` | 检查网格、UV 和原点。 |
+| `optimize_blender_asset` | 对静态不透明模型重新展开 UV、对齐底部中心并烘焙光照，另存为带 WebP 贴图的 Draco GLB。动画和骨架使用原始导出文件。 |
 
 Three.js 也可以直接用代码生成场景，或加载 Draco、Meshopt、WebP 和 KTX2 资产。Agent 对共享几何体和材质的重复静态物件使用 `InstancedMesh`。使用新版引擎的游戏在预览中会提示单帧超过 10 万个三角面。
-
-Worker 启动时加载[浏览器游戏制作 Skill](./src/libs/games/skills/build-browser-game/SKILL.md)，让模型按其中的流程确认玩法、修改文件，再简短说明改了什么和怎么玩。
-
-```mermaid
-flowchart LR
-    Web["Vercel Web · Next.js 工作区"] --> API["route.go → Go Web API"]
-    Web --> Node["Node Server Actions · Trigger Chat SDK"]
-    Node -->|"向 Go 校验授权"| API
-    Node -->|"建立会话、签发令牌"| Trigger["Trigger.dev Development · gamebox-vercel"]
-    Web <-->|"消息与事件流"| Trigger
-    API -->|"恢复回合"| Trigger
-    API --> Auth["Clerk · 当前用户与组织"]
-    API --> DB[("Neon Postgres")]
-    Trigger <-->|"领取任务与回传结果"| Worker["阿里云服务器 · game-chat"]
-    Worker <-->|"生成回复和调用工具"| Model["AI SDK 调用配置的模型"]
-    Worker <-->|"读写消息、流游标和账本"| DB
-    Worker -->|"读写游戏文件"| Daytona["Daytona 沙箱"]
-    API -->|"附件、预览及版本"| Daytona
-    Daytona -->|"运行游戏"| Preview["浏览器预览"]
-```
 
 ## 预览 API
 
