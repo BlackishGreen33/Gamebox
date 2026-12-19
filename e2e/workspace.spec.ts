@@ -199,6 +199,34 @@ test("GB-02 cancels restore and keeps the captured version through conflicts", a
   await expect(openLatest(page)).toHaveCount(0);
 });
 
+async function pasteReference(page: Page, href: string) {
+  await prompt(page).evaluate((input, link) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", link);
+    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, href);
+}
+
+test("one message accepts four distinct conversation and message links in total", async ({ page }) => {
+  await mountWorkspace(page, {}, (route, url) => {
+    if (url.pathname.endsWith("/resolveConversationReference")) return route.fulfill({ json: "Linked chat" });
+  });
+  await page.goto(workspaceOrigin);
+  const link = workspaceOrigin + gamePath;
+  const attached = page.getByText("Linked chat", { exact: true });
+  await pasteReference(page, link);
+  await expect(attached).toHaveCount(1);
+  await pasteReference(page, link);
+  for (let index = 1; index <= 3; index++) {
+    await pasteReference(page, link + "#message-" + index);
+    await expect(attached).toHaveCount(index + 1);
+  }
+  await expect(page.getByText(en.conversations.referenceLimit)).toHaveCount(0);
+  await pasteReference(page, link + "#message-4");
+  await expect(page.getByText(en.conversations.referenceLimit)).toBeVisible();
+  await expect(attached).toHaveCount(4);
+});
+
 test("GB-03 appends an example once and switches mode only on request", async ({ page }) => {
   const requests = await mountWorkspace(page, {}, (route, url) => {
     if (url.pathname.endsWith("/resolveConversationReference")) return route.fulfill({ json: "A fixture reference" });
@@ -217,11 +245,7 @@ test("GB-03 appends an example once and switches mode only on request", async ({
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name: "hero.glb", mimeType: "model/gltf-binary", buffer: Buffer.from("fixture") });
-  await prompt(page).evaluate((input, link) => {
-    const data = new DataTransfer();
-    data.setData("text/plain", link);
-    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-  }, workspaceOrigin + gamePath);
+  await pasteReference(page, workspaceOrigin + gamePath);
   await expect(page.getByText("A fixture reference")).toBeVisible();
   await example.click();
   await example.click();
@@ -416,6 +440,7 @@ test("the project guide opens in a new tab and keeps the draft and live preview"
   await expect(guide).toHaveURL(/\/project-guide$/);
   await expect(guide).toHaveTitle(en.projectGuide.title);
   await expect(guide.getByRole("heading", { name: en.projectGuide.title, exact: true })).toBeVisible();
+  await expect(guide.locator("#memory")).toContainText(en.projectGuide.referencesBody);
   const architecture = guide.getByRole("figure", { name: en.projectGuide.architecture });
   await expect(architecture.getByRole("img", { name: en.projectGuide.mapAlt })).toBeVisible();
   for (const service of [
@@ -483,6 +508,7 @@ for (const locale of ["zh-CN", "zh-TW"] as const) {
       await expect(guide.getByRole("heading", { name: messages.projectGuide.memory })).toBeInViewport();
       await expect(guide.getByText(messages.projectGuide.shortBody)).toBeVisible();
       await expect(guide.getByText(messages.projectGuide.longBody)).toBeVisible();
+      await expect(guide.locator("#memory")).toContainText(messages.projectGuide.referencesBody);
       await expect(guide.getByText(messages.projectGuide.shares)).toBeVisible();
       expect(await guide.locator("html").evaluate((html) => html.scrollWidth)).toBeLessThanOrEqual(390);
       await guide.close();

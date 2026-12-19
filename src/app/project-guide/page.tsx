@@ -23,6 +23,7 @@ export default async function ProjectGuidePage() {
       link: guide.tabAgent,
       items: [
         [guide.modes, guide.modesBody],
+        [guide.editing, guide.editingBody],
         [guide.sequence, guide.sequenceBody],
       ],
     },
@@ -34,6 +35,7 @@ export default async function ProjectGuidePage() {
       items: [
         [guide.short, guide.shortBody],
         [guide.long, guide.longBody],
+        [guide.references, guide.referencesBody],
       ],
     },
     {
@@ -42,6 +44,7 @@ export default async function ProjectGuidePage() {
       icon: BoxIcon,
       link: guide.tabSandbox,
       items: [
+        [guide.isolation, guide.isolationBody],
         [guide.checkpoint, guide.checkpointBody],
         [guide.versions, guide.shares, "versions"],
       ],

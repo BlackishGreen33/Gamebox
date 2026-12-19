@@ -37,7 +37,7 @@ const english = {
   projectGuide: {
     title: "About Gamebox",
     description:
-      "Go on Vercel manages access, credits and versions. The live site uses a Trigger.dev Development branch to dispatch work to Alibaba Cloud. Neon stores conversations and Daytona stores game files.",
+      "The Go API on Vercel checks the player’s permissions and credits. The live site sends tasks through a Trigger.dev Development branch to a worker on Alibaba Cloud. The worker runs the Agent, saves conversations in Neon and edits game files in Daytona.",
     workspace: "Back to workspace",
     deployment: "Deployment",
     architecture: "System architecture",
@@ -47,11 +47,11 @@ const english = {
     resume: "Resume",
     play: "Play",
     buildText:
-      "Go checks access and credits, then the Node SDK opens a session. Trigger.dev queues the turn. The Alibaba Cloud worker calls the model and edits files in Daytona.",
+      "The Go API checks the player’s organization and credits. The Node SDK opens a chat session. Trigger.dev sends the request to the Alibaba Cloud worker, which calls the model and runs tools to edit game files in Daytona.",
     resumeText:
-      "After a disconnect, Go compares saved replies and the last event ID in Neon with Trigger.dev events to decide whether to replay a reply, wait or report a failure.",
+      "When the player reconnects, the Go API compares the saved reply and last event ID in Neon with the events in Trigger.dev. It then replays the reply, waits for the worker or tells the player the request failed.",
     playText:
-      "Go checks access and issues a preview link. The browser loads the game directly from Daytona, then requests a checkpoint when that version renders its first frame.",
+      "The Go API checks the player’s access and signs a preview link. The browser loads the game from Daytona. Once the game draws its first frame, the browser asks Gamebox to save that revision of the game files.",
     browserTitle: "Workspace",
     browser: "Chat & preview",
     web: "Access & state",
@@ -72,29 +72,38 @@ const english = {
     agent: "Agent design",
     memory: "Memory design",
     sandbox: "Sandbox design",
-    modes: "Tools by mode",
+    modes: "Ask and Plan modes",
     modesBody:
-      "Ask has no tools. Plan can only call ask_player. Auto decides whether to answer, plan or build. Build starts implementation. Both Auto and Build have file and Blender tools.",
-    sequence: "One tool at a time",
+      "In Ask mode, the Agent replies in text without using tools. In Plan mode, the Agent can also use ask_player to ask the player about one design choice at a time. Neither mode allows the Agent to edit game files.",
+    editing: "Auto and Build modes",
+    editingBody:
+      "In Auto mode, the Agent decides whether to answer the player, draft a plan or edit the game. In Build mode, the Agent starts working on the requested change. Both modes let the Agent read and write game files and use Blender.",
+    sequence: "How the worker runs tools",
     sequenceBody:
-      "A turn has a 48-step limit. Tools run one at a time so reads see earlier edits. Agent edits, uploads and version operations honor the same sandbox write lease.",
-    short: "Short-term context",
+      "The worker counts each generation by the model as one step and allows up to 48 steps per turn. It runs the tools the model requests one at a time so each tool can read the changes the previous tool made.",
+    short: "How short-term memory changes",
     shortBody:
-      "The worker merges messages by ID and supplies up to eight distinct recent attachment paths. A prompt to reread a changed file replaces the stale tool result in the model input.",
-    long: "Long-term game history",
+      "The worker scans the player’s messages from newest to oldest and gives the model up to 8 distinct paths to 3D attachments. After a tool edits a file, the worker replaces the old contents in the model input with a prompt to read the file again.",
+    long: "Long-term memory for each game",
     longBody:
-      "The worker reloads this game’s history from Neon and saves the reply and stream cursor together. Players can link up to four excerpts from other chats in the same organization.",
-    checkpoint: "First frame and revision",
+      "At the start of each turn, the worker loads the game’s conversation from Neon and merges new messages by ID. It saves the Agent’s reply and the last event ID together in Neon so the Go API can replay the reply after a disconnect.",
+    references: "How players quote other chats",
+    referencesBody:
+      "Players can attach up to 4 conversation or message links to one message. Gamebox accepts links from the same organization only and counts each link once. For a conversation link, Gamebox gives the Agent an excerpt ending at the latest message. For a message link, the excerpt ends with the selected message.",
+    isolation: "One sandbox per game",
+    isolationBody:
+      "Gamebox creates a Daytona sandbox for the game when the Agent first accesses a file or the player uploads an attachment. The sandbox allows one writer at a time so an upload and an Agent edit cannot overwrite each other mid-write.",
+    checkpoint: "When the sandbox saves a snapshot",
     checkpointBody:
-      "The first file operation or upload creates a sandbox for the game. After the first frame, the sandbox rejects the checkpoint if a writer is active or the revision changed.",
-    versions: "Restore and share",
+      "After the game draws its first frame, the browser sends Gamebox the revision ID it previewed. The sandbox compares that ID with the current revision and rejects the snapshot if they differ or a write is still in progress.",
+    versions: "Restoring and publishing games",
     shares:
-      "The sandbox keeps the two most recent distinct checkpoints. Restoring files preserves the chat. Port 3000 serves the workspace preview. Port 3001 serves a fixed copy of the published game.",
+      "The sandbox compares file content hashes to keep the two most recent distinct snapshots. When a player restores a snapshot, Gamebox replaces the game files and keeps the conversation. Players can continue editing while visitors play the published copy.",
     tabAgent: "Agent",
     tabMemory: "Memory",
     tabSandbox: "Sandbox",
     mapAlt:
-      "On Vercel, Go verifies the Clerk organization and the Node SDK creates a Trigger.dev session. The browser streams events directly. The gamebox-vercel Development branch dispatches game-chat to Alibaba Cloud. The worker calls the model, writes to Neon and edits files in Daytona. Go signs a link for the browser to load the preview from Daytona.",
+      "The Go API on Vercel verifies the player’s identity and organization with Clerk. The Node SDK opens a Trigger.dev session. The browser receives events from Trigger.dev. The gamebox-vercel Development branch routes the game-chat task to a worker on Alibaba Cloud. The worker calls the model, saves conversations in Neon and edits files in Daytona. The browser uses a link signed by the Go API to load the game from Daytona.",
     tabArchitecture: "Map",
   },
   settings: {
@@ -260,7 +269,7 @@ const english = {
     removeReference: "Remove reference to {title}",
     checkingReference: "Checking conversation reference…",
     referenceUnavailable: "This conversation reference is unavailable in your workspace.",
-    referenceLimit: "You can attach up to four conversation references.",
+    referenceLimit: "You can attach up to 4 conversation or message links to one message.",
     share: "Share conversation",
     shareDescription: "Anyone with the link can read a snapshot of this conversation. You can revoke access here.",
     loadingShare: "Checking the share link…",
@@ -409,7 +418,7 @@ export const messages = {
     projectGuide: {
       title: "项目说明",
       description:
-        "Vercel 上的 Go API 管理权限、额度和版本。正式站通过 Trigger.dev 的 Development 分支调度阿里云 Worker。对话存入 Neon，游戏文件留在 Daytona。",
+        "玩家在工作区提出需求，Vercel 上的 Go API 检查玩家的权限和额度。正式站通过 Trigger.dev 的 Development 分支，把任务交给阿里云 Worker。Worker 运行 Agent，将对话存入 Neon，并在 Daytona 沙箱内编辑游戏文件。",
       workspace: "返回工作区",
       deployment: "部署文档",
       architecture: "系统架构",
@@ -419,10 +428,11 @@ export const messages = {
       resume: "断线恢复",
       play: "试玩",
       buildText:
-        "Go 校验组织权限和额度，Node SDK 建立会话。Trigger.dev 调度任务，阿里云 Worker 调用模型和工具，在 Daytona 中改写游戏。",
+        "Go API 检查玩家的组织权限和可用额度，Node SDK 建立 Trigger.dev 会话。Trigger.dev 把玩家的请求交给阿里云 Worker。Worker 调用模型，再按模型的指示使用工具修改 Daytona 沙箱里的游戏文件。",
       resumeText:
-        "断线后，Go 从 Neon 读取已保存的回复和事件位置，再比对 Trigger.dev 的收发记录，判断应补播回复、继续等待还是提示失败。",
-      playText: "Go 确认访问权限后签发预览链接。浏览器从 Daytona 直接加载游戏，收到首帧信号后再请求确认对应版本。",
+        "玩家重新连接时，Go API 会比对 Neon 保存的回复、最后一条事件的 ID 和 Trigger.dev 的事件记录，再决定是补发回复、继续等待 Worker，还是通知玩家这次请求失败。",
+      playText:
+        "Go API 确认玩家有权访问游戏后，会签发预览链接。浏览器直接从 Daytona 加载游戏。游戏绘制出第一个画面后，浏览器会请求保存这个版本的游戏文件。",
       browserTitle: "浏览器工作区",
       browser: "对话与试玩",
       web: "授权与恢复",
@@ -443,29 +453,38 @@ export const messages = {
       agent: "Agent 设计",
       memory: "记忆设计",
       sandbox: "沙箱设计",
-      modes: "模式决定工具权限",
+      modes: "问答与计划模式",
       modesBody:
-        "问答禁用工具。计划只能用 ask_player 提问。自动可选择回答、规划或制作，制作模式直接执行修改。后两种模式可读写文件、调用 Blender。",
-      sequence: "工具按顺序执行",
+        "玩家选择「问答」时，Agent 只能用文字回答。玩家选择「计划」时，Agent 还能用 ask_player 向玩家提问，每次确认一项设计选择。这两种模式都不允许 Agent 修改游戏文件。",
+      editing: "自动与制作模式",
+      editingBody:
+        "玩家选择「自动」时，Agent 自行决定要回答问题、制定计划还是修改游戏。玩家选择「制作」时，Agent 直接着手修改游戏。两种模式都允许 Agent 读写文件和使用 Blender。",
+      sequence: "Worker 如何执行工具",
       sequenceBody:
-        "每轮最多 48 步，工具串行执行，后一次读取能看到前一次写入。Agent、附件上传和版本操作共用沙箱写入租约。",
-      short: "短期记忆 · 本轮输入",
+        "模型每产生一次输出，Worker 就计为一步，每轮对话最多 48 步。模型要求使用多个工具时，Worker 会依次执行，让下一个工具能读到前一个工具写入的内容。",
+      short: "短期记忆如何更新",
       shortBody:
-        "Worker 按 ID 合并消息，向模型提供最近使用的最多 8 个不同附件路径。工具改写文件后，Worker 在模型输入里把过期的读取结果换成重读提示。",
-      long: "长期记忆 · 按游戏保存",
+        "Worker 从最新的玩家消息往前查找，把最多 8 个不同的 3D 附件路径交给模型。工具修改文件后，Worker 会把模型输入中的旧文件内容换成提示，请模型重新读取文件。",
+      long: "每款游戏的长期记忆",
       longBody:
-        "Worker 每轮从 Neon 读回当前游戏的对话，结束时一起保存回复和事件游标。玩家可显式引用同一组织的其他对话，每次最多 4 段。",
-      checkpoint: "首帧与版本校验",
+        "每轮开始时，Worker 从 Neon 读取当前游戏的对话记录，按消息 ID 合并新旧消息。每轮结束时，Worker 将 Agent 的回复和最后一条事件的 ID 存回 Neon，让 Go API 能在断线后补发回复。",
+      references: "玩家如何引用其他对话",
+      referencesBody:
+        "玩家可以粘贴同一组织内的对话链接和消息链接。每条消息合计最多 4 个链接，重复粘贴同一个链接只算一次。Gamebox 会把每个链接对应的对话摘录交给 Agent。对话链接的摘录以最新消息结尾，消息链接的摘录则以玩家指定的消息结尾。",
+      isolation: "每款游戏使用独立沙箱",
+      isolationBody:
+        "Agent 首次操作文件或玩家首次上传附件时，Gamebox 会为这款游戏创建 Daytona 沙箱。沙箱一次只允许一方写入文件，避免 Agent 的修改和玩家的上传互相覆盖。",
+      checkpoint: "沙箱何时保存游戏快照",
       checkpointBody:
-        "首次操作文件或上传附件时，Gamebox 为游戏创建独立沙箱。收到首帧信号后，沙箱核对文件版本。仍在写入或版本已变就拒绝保存快照。",
-      versions: "回退与分享",
+        "游戏绘制出第一个画面后，浏览器会把预览时的文件版本号发给 Gamebox。沙箱会核对当前的版本号。只要有工具或玩家正在写入文件，或两个版本号不同，沙箱就会拒绝保存快照。",
+      versions: "回退游戏与公开试玩",
       shares:
-        "沙箱保留最近两个内容不同的可玩快照。回退只换文件，保留对话。工作区在 3000 端口预览，公开试玩从 3001 端口加载发布时的固定副本。",
+        "沙箱用文件内容的校验值识别重复版本，只保留最近两份内容不同的快照。玩家回退版本时，Gamebox 只替换游戏文件，保留对话记录。玩家可以继续修改游戏，访客仍会玩到发布时的副本。",
       tabAgent: "Agent",
       tabMemory: "记忆",
       tabSandbox: "沙箱",
       mapAlt:
-        "Vercel 上的 Go API 校验 Clerk 身份和组织，Node SDK 创建 Trigger.dev 会话。浏览器直连事件流。Development 分支 gamebox-vercel 将任务交给阿里云 game-chat Worker。Worker 调用模型、将对话写入 Neon 并编辑 Daytona 文件。Go 签发地址后，浏览器直连 Daytona 试玩。",
+        "Vercel 上的 Go API 通过 Clerk 验证玩家身份和所属组织，Node SDK 建立 Trigger.dev 会话。浏览器直接从 Trigger.dev 接收事件。Trigger.dev 的 Development 分支 gamebox-vercel 把 game-chat 任务交给阿里云 Worker。Worker 调用模型、将对话写入 Neon，并编辑 Daytona 沙箱内的游戏文件。浏览器使用 Go API 签发的网址从 Daytona 加载游戏。",
       tabArchitecture: "架构",
     },
     settings: {
@@ -631,7 +650,7 @@ export const messages = {
       removeReference: "移除对「{title}」的引用",
       checkingReference: "正在检查对话引用…",
       referenceUnavailable: "当前工作区无法读取这条对话引用。",
-      referenceLimit: "最多可以添加四条对话引用。",
+      referenceLimit: "你在一条消息中最多可附上 4 个对话或消息链接。",
       share: "分享对话",
       shareDescription: "拥有链接的人可以查看对话快照。你可以在这里撤销链接。",
       loadingShare: "正在检查分享链接…",
@@ -773,7 +792,7 @@ export const messages = {
     projectGuide: {
       title: "專案說明",
       description:
-        "Vercel 上的 Go API 管理權限、額度和版本。正式站透過 Trigger.dev 的 Development 分支調度阿里雲 Worker。對話存入 Neon，遊戲檔案留在 Daytona。",
+        "玩家在工作區提出需求，Vercel 上的 Go API 檢查玩家的權限和額度。正式站透過 Trigger.dev 的 Development 分支，把任務交給阿里雲 Worker。Worker 執行 Agent，將對話存入 Neon，並在 Daytona 沙箱內編輯遊戲檔案。",
       workspace: "返回工作區",
       deployment: "部署文件",
       architecture: "系統架構",
@@ -783,10 +802,11 @@ export const messages = {
       resume: "斷線恢復",
       play: "試玩",
       buildText:
-        "Go 驗證組織權限與額度，Node SDK 建立會話。Trigger.dev 調度任務，阿里雲 Worker 呼叫模型和工具，在 Daytona 中改寫遊戲。",
+        "Go API 檢查玩家的組織權限和可用額度，Node SDK 建立對話工作階段。Trigger.dev 把玩家的請求交給阿里雲 Worker。Worker 呼叫模型，再依模型的指示使用工具修改 Daytona 沙箱裡的遊戲檔案。",
       resumeText:
-        "斷線後，Go 從 Neon 讀取已儲存的回覆和事件位置，再比對 Trigger.dev 的收發紀錄，判斷應補播回覆、繼續等待或提示失敗。",
-      playText: "Go 確認存取權限後簽發預覽連結。瀏覽器從 Daytona 直接載入遊戲，收到首幀訊號後再要求確認對應版本。",
+        "玩家重新連線時，Go API 會比對 Neon 儲存的回覆、最後一筆事件的 ID 和 Trigger.dev 的事件紀錄，再決定要補送回覆、繼續等待 Worker，或通知玩家這次請求失敗。",
+      playText:
+        "Go API 確認玩家有權存取遊戲後，會簽發預覽連結。瀏覽器直接從 Daytona 載入遊戲。遊戲畫出第一個畫面後，瀏覽器會請求儲存這個版本的遊戲檔案。",
       browserTitle: "瀏覽器工作區",
       browser: "對話與試玩",
       web: "授權與恢復",
@@ -807,29 +827,38 @@ export const messages = {
       agent: "Agent 設計",
       memory: "記憶設計",
       sandbox: "沙箱設計",
-      modes: "模式決定工具權限",
+      modes: "問答與規劃模式",
       modesBody:
-        "問答停用工具。規劃只能用 ask_player 提問。自動可選擇回答、規劃或製作，製作模式直接執行修改。後兩種模式可讀寫檔案、呼叫 Blender。",
-      sequence: "工具依序執行",
+        "玩家選擇「問答」時，Agent 只能用文字回答。玩家選擇「規劃」時，Agent 還能用 ask_player 詢問玩家，每次確認一項設計選擇。這兩種模式都不允許 Agent 修改遊戲檔案。",
+      editing: "自動與製作模式",
+      editingBody:
+        "玩家選擇「自動」時，Agent 自行決定要回答問題、擬定計畫或修改遊戲。玩家選擇「製作」時，Agent 直接著手修改遊戲。兩種模式都允許 Agent 讀寫檔案和使用 Blender。",
+      sequence: "Worker 如何執行工具",
       sequenceBody:
-        "每輪最多 48 步，工具依序執行，後一次讀取能看到前一次寫入。Agent、附件上傳和版本操作共用沙箱寫入租約。",
-      short: "短期記憶 · 本輪輸入",
+        "模型每產生一次輸出，Worker 就計為一步，每輪對話最多 48 步。模型要求使用多個工具時，Worker 會依序執行，讓下一個工具能讀到前一個工具寫入的內容。",
+      short: "短期記憶如何更新",
       shortBody:
-        "Worker 依 ID 合併訊息，向模型提供最近使用的最多 8 個不同附件路徑。工具改寫檔案後，Worker 在模型輸入裡把過期的讀取結果換成重讀提示。",
-      long: "長期記憶 · 依遊戲保存",
+        "Worker 從最新的玩家訊息往回找，把最多 8 個不同的 3D 附件路徑交給模型。工具修改檔案後，Worker 會把模型輸入中的舊檔案內容換成提示，請模型重新讀取檔案。",
+      long: "每款遊戲的長期記憶",
       longBody:
-        "Worker 每輪從 Neon 讀回目前遊戲的對話，結束時一併儲存回覆和事件游標。玩家可主動引用同一組織的其他對話，每次最多 4 段。",
-      checkpoint: "首幀與版本核對",
+        "每輪開始時，Worker 從 Neon 讀取目前遊戲的對話紀錄，依訊息 ID 合併新舊訊息。每輪結束時，Worker 將 Agent 的回覆和最後一筆事件的 ID 存回 Neon，讓 Go API 能在斷線後補送回覆。",
+      references: "玩家如何引用其他對話",
+      referencesBody:
+        "玩家可以貼上同一組織內的對話連結和訊息連結。每則訊息合計最多 4 個連結，重複貼上同一個連結只算一次。Gamebox 會把每個連結對應的對話摘錄交給 Agent。對話連結的摘錄以最新訊息結尾，訊息連結的摘錄則以玩家指定的訊息結尾。",
+      isolation: "每款遊戲使用獨立沙箱",
+      isolationBody:
+        "Agent 首次操作檔案或玩家首次上傳附件時，Gamebox 會為這款遊戲建立 Daytona 沙箱。沙箱一次只允許一方寫入檔案，避免 Agent 的修改和玩家的上傳互相覆蓋。",
+      checkpoint: "沙箱何時儲存遊戲快照",
       checkpointBody:
-        "首次操作檔案或上傳附件時，Gamebox 為遊戲建立獨立沙箱。收到首幀訊號後，沙箱核對檔案版本。仍在寫入或版本已變就拒絕儲存快照。",
-      versions: "還原與分享",
+        "遊戲畫出第一個畫面後，瀏覽器會把預覽時的檔案版本號送回 Gamebox。沙箱會核對目前的版本號。只要有工具或玩家正在寫入檔案，或兩個版本號不同，沙箱就會拒絕儲存快照。",
+      versions: "還原遊戲與公開試玩",
       shares:
-        "沙箱保留最近兩個內容不同的可玩快照。還原只換檔案，保留對話。工作區在 3000 連接埠預覽，公開試玩從 3001 連接埠載入發佈時的固定副本。",
+        "沙箱用檔案內容的校驗值識別重複版本，只保留最近兩份內容不同的快照。玩家還原版本時，Gamebox 只替換遊戲檔案，保留對話紀錄。玩家可以繼續修改遊戲，訪客仍會玩到發佈時的副本。",
       tabAgent: "Agent",
       tabMemory: "記憶",
       tabSandbox: "沙箱",
       mapAlt:
-        "Vercel 上的 Go API 驗證 Clerk 身分和組織，Node SDK 建立 Trigger.dev 工作階段。瀏覽器直連事件串流。Development 分支 gamebox-vercel 將工作交給阿里雲 game-chat Worker。Worker 呼叫模型、將對話寫入 Neon 並編輯 Daytona 檔案。Go 簽發網址後，瀏覽器直連 Daytona 試玩。",
+        "Vercel 上的 Go API 透過 Clerk 驗證玩家身分和所屬組織，Node SDK 建立 Trigger.dev 工作階段。瀏覽器直接從 Trigger.dev 接收事件。Trigger.dev 的 Development 分支 gamebox-vercel 把 game-chat 任務交給阿里雲 Worker。Worker 呼叫模型、將對話寫入 Neon，並編輯 Daytona 沙箱內的遊戲檔案。瀏覽器使用 Go API 簽發的網址從 Daytona 載入遊戲。",
       tabArchitecture: "架構",
     },
     settings: {
@@ -995,7 +1024,7 @@ export const messages = {
       removeReference: "移除對「{title}」的引用",
       checkingReference: "正在檢查對話引用…",
       referenceUnavailable: "目前的工作區無法讀取這則對話引用。",
-      referenceLimit: "最多可加入四則對話引用。",
+      referenceLimit: "你在一則訊息中最多可附上 4 個對話或訊息連結。",
       share: "分享對話",
       shareDescription: "任何持有連結的人都能查看對話快照。你可以在這裡撤銷連結。",
       loadingShare: "正在檢查分享連結…",
