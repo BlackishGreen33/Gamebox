@@ -55,7 +55,7 @@ const english = {
     dataAccess:
       "Go uses pgx and the Worker uses Drizzle with the same Neon schema. Go manages access and versions in Daytona. The Worker edits game files there.",
     previewLink:
-      "The dashed connection is the browser preview. The iframe loads from Daytona after Go checks access and issues a preview URL.",
+      "The browser loads the game directly from Daytona in an iframe. Go checks access and issues the private preview URL.",
     deployment: "Deployment documentation",
     memory: "Conversation memory and references",
     draft: "Draft text, attachments and references stay in the open workspace until you send them.",
@@ -396,7 +396,7 @@ export const messages = {
       stream: "浏览器通过 TriggerChatTransport 向 Trigger.dev 收发消息和事件。Worker 从 Development 分支领取任务。",
       dataAccess:
         "Go 用 pgx、Worker 用 Drizzle 访问同一 Neon schema。Go 管理 Daytona 的访问与版本，Worker 在沙箱里编辑游戏。",
-      previewLink: "虚线表示浏览器与 Daytona 的试玩连接。Go 校验权限并签发浏览器 iframe 使用的私有预览地址。",
+      previewLink: "浏览器在 iframe 中直接加载 Daytona 里的游戏。Go 校验权限并签发私有预览地址。",
       deployment: "部署文档",
       memory: "对话记忆和跨对话引用",
       draft: "发送前，草稿、附件和引用保存在当前打开的工作区。",
@@ -727,7 +727,7 @@ export const messages = {
       stream: "瀏覽器透過 TriggerChatTransport 向 Trigger.dev 收發訊息和事件。Worker 從 Development 分支領取任務。",
       dataAccess:
         "Go 用 pgx、Worker 用 Drizzle 存取同一 Neon schema。Go 管理 Daytona 的存取與版本，Worker 在沙箱裡編輯遊戲。",
-      previewLink: "虛線表示瀏覽器與 Daytona 的試玩連線。Go 驗證權限並簽發瀏覽器 iframe 使用的私有預覽網址。",
+      previewLink: "瀏覽器在 iframe 裡直接載入 Daytona 的遊戲。Go 驗證權限並簽發私有預覽網址。",
       deployment: "部署文件",
       memory: "對話記憶與跨對話引用",
       draft: "送出前，草稿、附件和引用留在目前開啟的工作區。",

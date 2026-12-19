@@ -140,7 +140,10 @@ export default async function ProjectGuidePage() {
             <figcaption className="grid gap-4 border-t px-4 py-4 text-sm leading-relaxed text-muted-foreground lg:grid-cols-3 lg:px-6">
               <p>{guide.stream}</p>
               <p>{guide.dataAccess}</p>
-              <p>{guide.previewLink}</p>
+              <p>
+                <span aria-hidden className="mr-2 hidden w-5 border-t border-dashed align-middle lg:inline-block" />
+                {guide.previewLink}
+              </p>
             </figcaption>
           </figure>
         </section>
