@@ -135,7 +135,7 @@ test("the workbench follows the system theme until the keyboard shortcut pins a 
   await page.goto("/sign-in");
 
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
-  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(32, 28, 25)");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(27, 26, 24)");
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(245, 242, 237)");
   await page.keyboard.press("d");

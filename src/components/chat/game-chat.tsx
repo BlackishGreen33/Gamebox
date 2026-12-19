@@ -142,7 +142,7 @@ export function GameChat({
 
   return (
     <div ref={workspace} className="flex h-dvh min-w-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-card px-4 md:px-6">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b bg-card px-4 md:px-6 pointer-coarse:h-14">
         <div className="flex min-w-0 items-center gap-1.5">
           <MobileSidebarTrigger />
           <h1 className="truncate font-heading text-sm font-semibold sm:text-base" title={title}>
@@ -167,7 +167,7 @@ export function GameChat({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                className="text-muted-foreground aria-expanded:not-hover:bg-transparent pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 aria-label={previewVisible ? preview.hide : preview.open}
                 aria-expanded={previewVisible}
                 aria-controls={previewPanelId}

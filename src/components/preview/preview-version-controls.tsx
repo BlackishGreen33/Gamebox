@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/i18n/context";
 import type { GameVersionAction, GameVersions } from "@/libs/games/version-contract";
 
@@ -72,7 +73,7 @@ export function PreviewVersionControls({
   }
 
   return (
-    <div className="flex shrink-0 flex-wrap justify-end gap-1 border-b border-border/70 bg-background px-2 py-1">
+    <>
       <Dialog
         open={restoreRevision !== undefined}
         onOpenChange={(open) => {
@@ -82,13 +83,15 @@ export function PreviewVersionControls({
         }}
       >
         {(canRestore || restoreRevision) && (
-          <DialogTrigger
-            render={<Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" />}
-            disabled={disabled || Boolean(pending)}
-          >
-            <RotateCcwIcon aria-hidden />
-            {preview.versionRestore}
-          </DialogTrigger>
+          <ActionTooltip label={preview.versionRestore}>
+            <DialogTrigger
+              render={<Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" />}
+              disabled={disabled || Boolean(pending)}
+              aria-label={preview.versionRestore}
+            >
+              <RotateCcwIcon aria-hidden />
+            </DialogTrigger>
+          </ActionTooltip>
         )}
         <DialogContent
           initialFocus={cancelRestore}
@@ -139,19 +142,22 @@ export function PreviewVersionControls({
         }}
       >
         {showShare && (
-          <DialogTrigger
-            render={
-              <Button
-                size="sm"
-                variant="ghost"
-                className="pointer-coarse:min-h-11"
-                disabled={disabled || Boolean(pending)}
-              />
-            }
-          >
-            <Share2Icon aria-hidden />
-            {preview.gameShare}
-          </DialogTrigger>
+          <ActionTooltip label={preview.gameShare}>
+            <DialogTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="@min-[26rem]:w-auto @min-[26rem]:gap-1.5 @min-[26rem]:px-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                />
+              }
+              disabled={disabled || Boolean(pending)}
+              aria-label={preview.gameShare}
+            >
+              <Share2Icon aria-hidden />
+              <span className="hidden @min-[26rem]:inline">{preview.gameShare}</span>
+            </DialogTrigger>
+          </ActionTooltip>
         )}
         <DialogContent closeLabel={messages.close} showCloseButton={!shareBusy}>
           <DialogHeader>
@@ -202,6 +208,6 @@ export function PreviewVersionControls({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

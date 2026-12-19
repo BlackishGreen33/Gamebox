@@ -18,7 +18,7 @@ export function SettingsView({ modelId, blenderConfigured }: { modelId?: string;
 
   return (
     <div className="min-h-dvh">
-      <header className="flex h-14 items-center gap-1.5 border-b bg-card px-4 md:px-6">
+      <header className="flex h-12 items-center gap-1.5 border-b bg-card px-4 md:px-6 pointer-coarse:h-14">
         <MobileSidebarTrigger />
         <h1 className="font-heading text-base font-semibold">{settings.title}</h1>
       </header>

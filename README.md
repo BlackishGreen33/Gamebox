@@ -61,7 +61,7 @@
 
 TypeScript 6 和 ESLint 9 与当前 Next.js 的 lint 插件配套使用。Node.js 类型声明与 24.x 运行时一致。
 
-工作区侧栏的「项目说明」有架构、对话记忆、跨对话引用和试玩流程。项目使用既有的 shadcn/ui 组件、Base UI 无障碍基础和 Lucide 图标。游戏模板从 CDN 加载 Three.js。 [界面规范](./DESIGN.md) · [Three.js 许可证](https://github.com/mrdoob/three.js/blob/dev/LICENSE)
+工作区侧栏的「项目说明」在新标签页打开架构图、对话记忆、跨对话引用和版本说明。项目使用既有的 shadcn/ui 组件、Base UI 无障碍基础和 Lucide 图标。游戏模板从 CDN 加载 Three.js。 [界面规范](./DESIGN.md) · [Three.js 许可证](https://github.com/mrdoob/three.js/blob/dev/LICENSE)
 
 ## 本地启动
 

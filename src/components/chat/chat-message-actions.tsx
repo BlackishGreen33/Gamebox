@@ -16,7 +16,7 @@ export function MessageAction({
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<Button type="button" variant="ghost" size="icon-sm" disabled={disabled} />}
+        render={<Button type="button" variant="ghost" size="icon-xs" disabled={disabled} />}
         className="text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         aria-label={label}
         disabled={disabled}

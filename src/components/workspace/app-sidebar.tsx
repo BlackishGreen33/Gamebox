@@ -4,6 +4,8 @@ import { useMutation } from "@tanstack/react-query";
 import { atom, useAtom, useSetAtom } from "jotai";
 import {
   ArchiveIcon,
+  ArrowUpRightIcon,
+  BookOpenIcon,
   ChevronRightIcon,
   CoinsIcon,
   FolderIcon,
@@ -61,7 +63,6 @@ import {
 } from "@/components/workspace/conversation-search";
 import { GameMenu } from "@/components/workspace/game-menu";
 import { NameDialog } from "@/components/workspace/name-dialog";
-import { ProjectGuide } from "@/components/workspace/project-guide";
 import { ProjectMenu } from "@/components/workspace/project-menu";
 import { useI18n } from "@/i18n/context";
 import { formatCredits } from "@/libs/billing/format";
@@ -309,7 +310,6 @@ function ConversationGroups({
   saveSidebarChange: (change: ProjectSidebarChange) => Promise<void>;
 }) {
   const { games, projects, changeGame } = useConversations();
-  const { isMobile } = useSidebar();
   const pathname = usePathname();
   const {
     messages: { conversations, sidebar },
@@ -329,7 +329,7 @@ function ConversationGroups({
             <SidebarMenuItem key={game.id}>
               <SidebarMenuButton
                 isActive={pathname === href}
-                className="pr-10! pointer-coarse:min-h-11 pointer-coarse:pr-12!"
+                className="pr-9! pointer-coarse:min-h-11 pointer-coarse:pr-12!"
                 render={
                   <WorkspaceLink
                     href={href}
@@ -350,7 +350,6 @@ function ConversationGroups({
               <GameMenu
                 game={game}
                 projects={sortedProjects}
-                side={isMobile ? "bottom" : "right"}
                 trigger={<SidebarMenuAction showOnHover />}
                 onOrganize={changeGame}
               />
@@ -383,32 +382,35 @@ function ConversationGroups({
                 const rows = activeGames.filter(({ projectId }) => projectId === project.id);
                 const newChatLabel = conversations.newProjectChat.replace("{title}", () => project.title);
                 return (
-                  <SidebarMenuItem key={project.id}>
+                  <li key={project.id}>
                     <Collapsible defaultOpen>
-                      <SidebarMenuButton
-                        render={<CollapsibleTrigger />}
-                        className="group/project pr-20! pointer-coarse:min-h-11 pointer-coarse:pr-24!"
-                      >
-                        <ChevronRightIcon className="size-3! text-sidebar-foreground/85 group-data-panel-open/project:rotate-90 motion-safe:transition-transform" />
-                        {project.pinned ? <PinIcon aria-hidden /> : <FolderIcon aria-hidden />}
-                        <span>{project.title}</span>
-                      </SidebarMenuButton>
-                      <ActionTooltip label={newChatLabel}>
-                        <SidebarMenuAction
-                          showOnHover
-                          className="right-9 pointer-coarse:right-12"
-                          render={<NewChatLink projectId={project.id} navigate={navigate} />}
-                          aria-label={newChatLabel}
+                      <div className="group/menu-item relative">
+                        <SidebarMenuButton
+                          render={<CollapsibleTrigger />}
+                          variant="quiet"
+                          className="group/project pr-16! pointer-coarse:min-h-11 pointer-coarse:pr-24!"
                         >
-                          <SquarePenIcon />
-                        </SidebarMenuAction>
-                      </ActionTooltip>
-                      <ProjectMenu project={project} hasChats={rows.length > 0} onOrganize={saveSidebarChange} />
+                          <ChevronRightIcon className="size-3! text-sidebar-foreground/85 group-data-panel-open/project:rotate-90 motion-safe:transition-transform" />
+                          {project.pinned ? <PinIcon aria-hidden /> : <FolderIcon aria-hidden />}
+                          <span>{project.title}</span>
+                        </SidebarMenuButton>
+                        <ActionTooltip label={newChatLabel}>
+                          <SidebarMenuAction
+                            showOnHover
+                            className="right-7.5 pointer-coarse:right-11.5"
+                            render={<NewChatLink projectId={project.id} navigate={navigate} />}
+                            aria-label={newChatLabel}
+                          >
+                            <SquarePenIcon />
+                          </SidebarMenuAction>
+                        </ActionTooltip>
+                        <ProjectMenu project={project} hasChats={rows.length > 0} onOrganize={saveSidebarChange} />
+                      </div>
                       <CollapsibleContent className="ml-3 border-l border-sidebar-border pl-2">
                         {renderRows(rows)}
                       </CollapsibleContent>
                     </Collapsible>
-                  </SidebarMenuItem>
+                  </li>
                 );
               })}
             </SidebarMenu>
@@ -506,20 +508,20 @@ function WorkspaceSidebar({
   return (
     <>
       <Sidebar collapsible="icon" mobileTitle={sidebar.title} mobileDescription={sidebar.description} {...props}>
-        <SidebarHeader className="h-14 flex-row items-center justify-between border-b border-sidebar-border px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2">
+        <SidebarHeader className="h-12 flex-row items-center justify-between border-b border-sidebar-border px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2 pointer-coarse:h-14">
           <WorkspaceLink
             href="/"
             prefetchOnIntent={pathname !== "/"}
             onNavigate={followLink("/")}
-            className="flex min-h-10 items-center gap-2 rounded-lg px-1 group-data-[collapsible=icon]:hidden focus-visible:outline-2 focus-visible:outline-sidebar-ring"
+            className="flex min-h-8 items-center gap-2 rounded-md px-1 group-data-[collapsible=icon]:hidden focus-visible:outline-2 focus-visible:outline-sidebar-ring pointer-coarse:min-h-11"
           >
-            <GameboxLogo className="size-5.5" />
+            <GameboxLogo className="size-5" />
             <span className="font-logo text-base">Gamebox</span>
           </WorkspaceLink>
           <ActionTooltip label={isMobile ? messages.close : sidebar.toggle} side="right">
             <SidebarTrigger
               aria-label={isMobile ? messages.close : sidebar.toggle}
-              className="size-10 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:border-sidebar-ring focus-visible:ring-sidebar-ring aria-expanded:bg-sidebar-accent aria-expanded:text-sidebar-accent-foreground pointer-coarse:size-11"
+              className="size-7 rounded-md text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:border-sidebar-ring focus-visible:ring-sidebar-ring aria-expanded:hover:bg-sidebar-accent aria-expanded:hover:text-sidebar-accent-foreground dark:hover:bg-sidebar-accent pointer-coarse:size-11"
             />
           </ActionTooltip>
         </SidebarHeader>
@@ -529,8 +531,7 @@ function WorkspaceSidebar({
               <SidebarMenuItem>
                 <SidebarMenuButton
                   tooltip={sidebar.newGame}
-                  isActive={pathname === "/"}
-                  render={<NewChatLink navigate={navigate} aria-current={pathname === "/" ? "page" : undefined} />}
+                  render={<NewChatLink navigate={navigate} />}
                   className="pointer-coarse:min-h-11"
                 >
                   <SquarePenIcon />
@@ -560,7 +561,21 @@ function WorkspaceSidebar({
         </SidebarContent>
         <SidebarFooter className="border-t border-sidebar-border pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <SidebarMenu>
-            <ProjectGuide />
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                tooltip={messages.projectGuide.title}
+                render={<a href="/project-guide" target="_blank" rel="noreferrer" />}
+                aria-label={`${messages.projectGuide.title} (${conversations.openInTab})`}
+                className="pointer-coarse:min-h-11"
+              >
+                <BookOpenIcon aria-hidden />
+                <ArrowUpRightIcon
+                  aria-hidden
+                  className="order-last ml-auto size-3! opacity-60 group-data-[collapsible=icon]:hidden"
+                />
+                <span>{messages.projectGuide.title}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
             {credits && (
               <SidebarMenuItem>
                 <SidebarMenuButton

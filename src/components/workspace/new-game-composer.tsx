@@ -31,10 +31,10 @@ export function NewGameComposer(workspace: WorkspaceAccess) {
   return (
     <div className="relative flex min-h-svh items-center justify-center px-4 pt-16 pb-10 sm:px-8 md:pb-28">
       <MobileSidebarTrigger className="absolute top-2 left-3" />
-      <div className="flex w-full max-w-2xl flex-col gap-6">
+      <div className="flex w-full max-w-2xl flex-col gap-4">
         <div className="flex flex-col items-center gap-3 text-center">
-          <GameboxLogo className="mb-1 size-12" />
-          <h1 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">{messages.home.title}</h1>
+          <GameboxLogo className="size-9" />
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">{messages.home.title}</h1>
         </div>
         {projectId && workspace.hasWorkspace ? (
           <Suspense fallback={<Skeleton aria-busy="true" className="h-32 motion-reduce:animate-none" />}>
@@ -158,7 +158,7 @@ function NewGameForm({ hasWorkspace, userId, project }: WorkspaceAccess & { proj
             disabled={opening}
           />
         ) : (
-          <InputGroup className="rounded-2xl bg-card shadow-xs dark:bg-card">
+          <InputGroup className="rounded-xl border-border bg-card dark:bg-card">
             <InputGroupTextarea
               ref={inputRef}
               name="prompt"
@@ -168,7 +168,7 @@ function NewGameForm({ hasWorkspace, userId, project }: WorkspaceAccess & { proj
               rows={1}
               value={draft.prompt}
               onChange={(event) => updatePrompt(event.target.value)}
-              className="field-sizing-content max-h-44 min-h-14 px-4 pt-3.5 text-sm"
+              className="field-sizing-content max-h-44 min-h-10 px-3 pt-2.5 text-sm"
             />
             <InputGroupAddon align="block-end" className="flex-wrap justify-between gap-x-3 px-4">
               <p id="workspace-draft-hint">{messages.home.chooseWorkspace}</p>
@@ -215,15 +215,15 @@ function NewGameForm({ hasWorkspace, userId, project }: WorkspaceAccess & { proj
           </Button>
         </div>
       )}
-      <div className="flex flex-wrap justify-center gap-2" aria-label={messages.home.examples} role="group">
+      <div className="flex flex-wrap justify-center gap-1.5" aria-label={messages.home.examples} role="group">
         {suggestions.map(({ id, icon: Icon }) => {
           const { label, prompt: suggestionPrompt } = messages.suggestions[id];
           return (
             <Button
               key={id}
-              variant="outline"
+              variant="ghost"
               size="sm"
-              className="rounded-lg bg-transparent font-normal text-muted-foreground pointer-coarse:min-h-11"
+              className="rounded-md bg-muted/60 px-2 font-normal text-muted-foreground pointer-coarse:min-h-11"
               disabled={pending || opening}
               onClick={() => {
                 updatePrompt(appendDraftPrompt(draft.prompt, suggestionPrompt));

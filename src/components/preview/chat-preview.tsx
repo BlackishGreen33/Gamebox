@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/i18n/context";
 import { MAX_GAME_TRIANGLES } from "@/libs/games/chat-options";
 import type { GameVersionAction } from "@/libs/games/version-contract";
@@ -286,36 +287,43 @@ export function ChatPreview({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-muted/25">
-      {ready?.versions && (
-        <PreviewVersionControls
-          gameId={gameId}
-          versions={ready.versions}
-          pending={versionAction}
-          disabled={isFetching || !data}
-          onAction={(action) => runVersionAction(ready.key, action)}
-        />
-      )}
-      {ready && frameHealth !== "welcome" && (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-border/70 bg-background px-2 py-1">
-          {feedbackHint && (
-            <span id="playtest-feedback-hint" className="text-xs text-muted-foreground">
-              {feedbackHint}
-            </span>
+      <div className="@container flex min-h-9 shrink-0 items-center justify-between gap-2 border-b bg-card px-2 py-0.5 pointer-coarse:min-h-12">
+        <span className="min-w-0 truncate pl-1 text-xs font-medium text-muted-foreground">{preview.title}</span>
+        <div className="flex shrink-0 items-center gap-0.5">
+          {ready?.versions && (
+            <PreviewVersionControls
+              gameId={gameId}
+              versions={ready.versions}
+              pending={versionAction}
+              disabled={isFetching || !data}
+              onAction={(action) => runVersionAction(ready.key, action)}
+            />
           )}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="pointer-coarse:min-h-11"
-            disabled={Boolean(feedbackHint)}
-            aria-describedby={feedbackHint ? "playtest-feedback-hint" : undefined}
-            onClick={reportPlaytest}
-          >
-            <MessageSquarePlusIcon aria-hidden />
-            {preview.feedback}
-          </Button>
+          {ready && frameHealth !== "welcome" && (
+            <ActionTooltip label={feedbackHint ?? preview.feedback}>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="@min-[26rem]:w-auto @min-[26rem]:gap-1.5 @min-[26rem]:px-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                disabled={Boolean(feedbackHint)}
+                focusableWhenDisabled
+                aria-label={preview.feedback}
+                aria-describedby={feedbackHint ? "playtest-feedback-hint" : undefined}
+                onClick={reportPlaytest}
+              >
+                <MessageSquarePlusIcon aria-hidden />
+                <span className="hidden @min-[26rem]:inline">{preview.feedback}</span>
+              </Button>
+            </ActionTooltip>
+          )}
         </div>
-      )}
+        {feedbackHint && (
+          <span id="playtest-feedback-hint" className="sr-only">
+            {feedbackHint}
+          </span>
+        )}
+      </div>
       <div className="relative min-h-0 flex-1">
         {!ready && !status && (
           <Empty className="h-full gap-2">

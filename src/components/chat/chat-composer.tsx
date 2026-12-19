@@ -1,7 +1,16 @@
 "use client";
 
 import { useAtom } from "jotai";
-import { ArrowUpIcon, BoxIcon, LinkIcon, ListPlusIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  BoxIcon,
+  DownloadIcon,
+  LinkIcon,
+  ListPlusIcon,
+  PaperclipIcon,
+  SquareIcon,
+  XIcon,
+} from "lucide-react";
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -50,6 +59,7 @@ export function ChatComposer({
   onFocus,
   onSubmit,
   onStop,
+  onExport,
   streaming = false,
   followUp,
   disabled = false,
@@ -73,6 +83,7 @@ export function ChatComposer({
   ) => Promise<void>;
   /** Cancels the turn in flight. Required for the button to offer a stop. */
   onStop?: () => void;
+  onExport?: () => void;
   streaming?: boolean;
   followUp?: "working" | "ready";
   disabled?: boolean;
@@ -217,7 +228,7 @@ export function ChatComposer({
   return (
     <form onSubmit={handleSubmit} className="w-full">
       <InputGroup
-        className="relative rounded-2xl bg-card shadow-xs has-disabled:bg-card has-disabled:opacity-100 motion-reduce:transition-none dark:bg-card dark:has-disabled:bg-card"
+        className="relative rounded-xl border-border bg-card has-disabled:bg-card has-disabled:opacity-100 motion-reduce:transition-none dark:bg-card dark:has-disabled:bg-card"
         onDragOver={handleDragOver}
         onDragLeave={(event) => {
           if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
@@ -234,7 +245,7 @@ export function ChatComposer({
         {dragging && !locked && (
           <div
             className={cn(
-              "pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-2xl border border-dashed border-primary bg-card/95 p-3 text-center text-sm font-medium text-primary",
+              "pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-xl border border-dashed border-primary bg-card/95 p-3 text-center text-sm font-medium text-primary",
               feedbackMotion,
             )}
           >
@@ -324,9 +335,9 @@ export function ChatComposer({
           aria-label={messages.chat.input}
           placeholder={placeholder ?? messages.home.prompt}
           rows={1}
-          className="field-sizing-content max-h-44 min-h-14 px-4 pt-3.5 text-sm"
+          className="field-sizing-content max-h-44 min-h-10 px-3 pt-2.5 text-sm"
         />
-        <InputGroupAddon align="block-end" className="flex-wrap">
+        <InputGroupAddon align="block-end" className="flex-wrap gap-1 px-2 pt-0 pb-1.5">
           <input
             ref={fileInput}
             type="file"
@@ -379,6 +390,20 @@ export function ChatComposer({
             </SelectContent>
           </Select>
           <div className="ml-auto flex items-center gap-1">
+            {onExport && (
+              <ActionTooltip label={chat.export}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={chat.export}
+                  onClick={onExport}
+                  className="pointer-coarse:size-11"
+                >
+                  <DownloadIcon aria-hidden />
+                </Button>
+              </ActionTooltip>
+            )}
             {canStop && (
               <ActionTooltip label={chat.stop}>
                 <Button
@@ -390,7 +415,7 @@ export function ChatComposer({
                     onStop?.();
                   }}
                   aria-label={chat.stop}
-                  className="rounded-full pointer-coarse:size-11"
+                  className="size-8 rounded-full pointer-coarse:size-11"
                 >
                   <SquareIcon className="fill-current" />
                 </Button>
@@ -400,10 +425,10 @@ export function ChatComposer({
               <ActionTooltip label={submitLabel}>
                 <Button
                   type="submit"
-                  size={followUp === "working" ? "lg" : "icon-lg"}
+                  size={followUp === "working" ? "sm" : "icon-lg"}
                   disabled={queued || (!canSubmit && !canQueue)}
                   aria-label={submitLabel}
-                  className="rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11 motion-safe:[&>svg]:animate-in motion-safe:[&>svg]:duration-150 motion-safe:[&>svg]:fade-in-60 motion-safe:[&>svg]:zoom-in-90"
+                  className="h-8 min-w-8 rounded-full disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 pointer-coarse:min-h-11 pointer-coarse:min-w-11 motion-safe:[&>svg]:animate-in motion-safe:[&>svg]:duration-150 motion-safe:[&>svg]:fade-in-60 motion-safe:[&>svg]:zoom-in-90"
                 >
                   {followUp === "working" ? (
                     <>

@@ -77,7 +77,7 @@ export function ConversationSearch({
       ref={dialogRef}
       aria-labelledby={titleId}
       closedby="any"
-      className="fixed inset-0 m-auto h-fit max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl bg-popover text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop:bg-black/20"
+      className="fixed inset-x-0 top-[min(12dvh,6rem)] mx-auto h-fit max-h-[calc(100dvh-min(12dvh,6rem)-1rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl bg-popover text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop:bg-black/30"
       onClose={(event) => {
         if (!event.currentTarget.open) setQuery("");
       }}
@@ -87,7 +87,7 @@ export function ConversationSearch({
         }
       }}
     >
-      <div className="grid gap-2 p-2">
+      <div className="grid gap-2 p-3">
         <h2 id={titleId} className="px-2 pt-3 pr-10 pb-1 font-heading text-base leading-none font-medium">
           {sidebar.search}
         </h2>
@@ -142,7 +142,7 @@ export function DrawerConversationSearch({
       <DialogContent
         closeLabel={close}
         initialFocus={input}
-        className="max-h-[calc(100%-2rem)] gap-2 overflow-y-auto p-2 sm:max-w-md"
+        className="top-[min(12dvh,6rem)] max-h-[calc(100dvh-min(12dvh,6rem)-1rem)] translate-y-0 gap-2 overflow-y-auto rounded-xl p-3 sm:max-w-lg"
       >
         <DialogTitle className="px-2 pt-3 pr-10 pb-1">{sidebar.search}</DialogTitle>
         {open && (
@@ -172,9 +172,9 @@ function SearchCommand({
   } = useI18n();
 
   return (
-    <Command vimBindings={false}>
+    <Command vimBindings={false} className="gap-2 p-0">
       <CommandInput aria-label={sidebar.search} placeholder={sidebar.searchPlaceholder} {...inputProps} />
-      <CommandList label={sidebar.recents}>
+      <CommandList label={sidebar.recents} className="mx-1 max-h-[min(55dvh,24rem)] scrollbar-thin">
         {open && (
           <Suspense fallback={<Skeleton aria-busy="true" className="m-2 h-10 motion-reduce:animate-none" />}>
             <SearchResults data={data} onSelect={onSelect} />
@@ -195,22 +195,31 @@ function SearchResults({ data, onSelect }: SearchProps) {
     <>
       <CommandEmpty>{games.length ? sidebar.searchEmpty : sidebar.empty}</CommandEmpty>
       {games.map(({ id, title, projectId, archived }) => {
-        const project = (projectId && titles.get(projectId)) || conversations.noProject;
+        const project = projectId ? titles.get(projectId) : undefined;
         return (
           <CommandItem
             key={id}
             value={id}
-            keywords={[title, project, ...(archived ? [conversations.archived] : [])]}
+            keywords={[title, project ?? conversations.noProject, ...(archived ? [conversations.archived] : [])]}
             onSelect={() => onSelect(id)}
-            className="items-start pointer-coarse:min-h-11"
+            className="min-h-8 items-start rounded-md px-2.5 [&>svg:last-child]:hidden"
           >
             <MessageSquareIcon aria-hidden className="mt-0.5 shrink-0" />
-            <span className="min-w-0 wrap-anywhere">
-              <span className="block">{title}</span>
-              <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-                <span>{project}</span>
-                {archived && <span>{conversations.archived}</span>}
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              <span className="line-clamp-2" title={title}>
+                {title}
               </span>
+              {(project || archived) && (
+                <span className="flex gap-x-2 text-xs text-muted-foreground">
+                  {project && (
+                    <span className="truncate" title={project}>
+                      {project}
+                    </span>
+                  )}
+                  {archived && <span className="shrink-0">{conversations.archived}</span>}
+                </span>
+              )}
+              {!project && <span className="sr-only">{conversations.noProject}</span>}
             </span>
           </CommandItem>
         );

@@ -8,7 +8,6 @@ import {
   CircleAlertIcon,
   CircleQuestionMarkIcon,
   Clock3Icon,
-  DownloadIcon,
   EllipsisIcon,
   Gamepad2Icon,
   GitForkIcon,
@@ -192,13 +191,15 @@ export function ChatThread({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  const canExport = messages.some((message) => message.role === "user");
+
   return (
     <div className="flex h-full flex-col">
       <MessageScrollerProvider>
         <MessageLinkScroll gameId={gameId} />
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
-            <MessageScrollerContent className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
+            <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-3 px-4 py-5 sm:py-6">
               {messages.map((message) => {
                 const text = messageText(message);
                 const options = readGameChatOptions(message.metadata);
@@ -210,11 +211,11 @@ export function ChatThread({
                   <MessageScrollerItem key={message.id} id={messageAnchor(message.id)} messageId={message.id}>
                     <Message align={message.role === "user" ? "end" : "start"}>
                       {message.role === "assistant" && (
-                        <MessageAvatar className="size-7 self-start rounded-md bg-transparent">
-                          <GameboxLogo label="Gamebox" className="size-7" />
+                        <MessageAvatar className="mt-0.5 size-5.5 min-w-0 self-start rounded-md bg-transparent">
+                          <GameboxLogo label="Gamebox" className="size-full" />
                         </MessageAvatar>
                       )}
-                      <MessageContent>
+                      <MessageContent className="gap-1.5">
                         <Bubble
                           className={message.role === "user" ? "max-w-[90%]" : "w-full"}
                           variant={message.role === "user" ? "secondary" : "ghost"}
@@ -352,7 +353,7 @@ export function ChatThread({
           </ActionTooltip>
         </MessageScroller>
       </MessageScrollerProvider>
-      <div className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-3 px-4 pb-4">
+      <div className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {outOfCredits && !busy && (
           <Alert>
             <CircleAlertIcon />
@@ -402,6 +403,11 @@ export function ChatThread({
             )}
           </div>
         )}
+        {canExport && phase === "checking" && (
+          <p aria-hidden className="text-xs text-muted-foreground">
+            {chat.checking}
+          </p>
+        )}
         <ChatComposer
           draftId={gameId}
           initialMode={
@@ -414,6 +420,7 @@ export function ChatThread({
           onFocus={preloadTransport}
           onSubmit={handleSubmit}
           onStop={() => void stopGeneration()}
+          onExport={canExport ? downloadConversation : undefined}
           streaming={canStop}
           followUp={composerDisabled ? undefined : inBackground ? "working" : phase === "idle" ? "ready" : undefined}
           disabled={composerDisabled}
@@ -429,25 +436,6 @@ export function ChatThread({
           <p role="alert" className="text-sm text-destructive">
             {conversations.referenceUnavailable}
           </p>
-        )}
-        {messages.some((message) => message.role === "user") && (
-          <div className="flex items-center gap-2">
-            {phase === "checking" && (
-              <span aria-hidden className="min-w-0 truncate text-xs text-muted-foreground">
-                {chat.checking}
-              </span>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="ml-auto h-7 px-1.5 text-xs text-muted-foreground pointer-coarse:min-h-11"
-              onClick={downloadConversation}
-            >
-              <DownloadIcon />
-              {chat.export}
-            </Button>
-          </div>
         )}
       </div>
       {forkAt && (
