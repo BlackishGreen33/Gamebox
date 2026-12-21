@@ -54,8 +54,8 @@ export function GameChat({
   const [previewActivated, setPreviewActivated] = useState(false);
   const [previewRequested, setPreviewRequested] = useState(false);
   const [previewState, setPreviewState] = useState(() => {
-    const { edit, firstFileRead } = gamePreviewActivity(initialMessages);
-    return { available: hasPreview, edit, readDiscovered: Boolean(firstFileRead), editedHere: false };
+    const { edit } = gamePreviewActivity(initialMessages);
+    return { available: hasPreview, edit, editedHere: false };
   });
   const [frame, setFrame] = useState<PreviewFrameState>();
   const [restoredFrom, setRestoredFrom] = useState<string>();
@@ -65,7 +65,7 @@ export function GameChat({
   const previewRegion = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const metered = credits !== null;
-  const { available, edit, readDiscovered, editedHere } = previewState;
+  const { available, edit, editedHere } = previewState;
   useEffect(() => {
     const element = workspace.current;
     if (!available || !element) return;
@@ -76,10 +76,7 @@ export function GameChat({
   const revision = edit?.toolCallId;
   const isWelcome = frame?.revision === revision && frame?.health === "welcome";
   const previewVisible =
-    available &&
-    (canSplit
-      ? previewOpen && (previewRequested || ((Boolean(edit) || readDiscovered) && !isWelcome))
-      : view === "preview");
+    available && (canSplit ? previewOpen && (previewRequested || Boolean(edit)) : view === "preview");
   const showChat = canSplit || !previewVisible;
   const split = canSplit && previewVisible;
   if (previewVisible && !previewActivated) {
@@ -87,24 +84,21 @@ export function GameChat({
   }
 
   const handleRestore = useCallback((messages: UIMessage[], hasSandbox: boolean) => {
-    const activity = gamePreviewActivity(messages);
+    const { edit: latestEdit } = gamePreviewActivity(messages);
     setPreviewState((current) => ({
       available: hasSandbox,
-      edit: activity.edit,
-      readDiscovered: current.readDiscovered || Boolean(activity.firstFileRead),
-      editedHere: current.editedHere && current.edit?.toolCallId === activity.edit?.toolCallId,
+      edit: latestEdit,
+      editedHere: current.editedHere && current.edit?.toolCallId === latestEdit?.toolCallId,
     }));
   }, []);
 
   const handleTurnComplete = useCallback(
     (messages: UIMessage[]) => {
-      const activity = gamePreviewActivity(messages);
+      const { edit: latestEdit, firstFileRead } = gamePreviewActivity(messages);
       setPreviewState((current) => ({
-        available: current.available || Boolean(activity.edit || activity.firstFileRead),
-        edit: activity.edit,
-        readDiscovered: current.readDiscovered || Boolean(activity.firstFileRead),
-        editedHere:
-          Boolean(activity.edit) && (current.editedHere || activity.edit?.toolCallId !== current.edit?.toolCallId),
+        available: current.available || Boolean(latestEdit || firstFileRead),
+        edit: latestEdit,
+        editedHere: Boolean(latestEdit) && (current.editedHere || latestEdit?.toolCallId !== current.edit?.toolCallId),
       }));
       if (metered) router.refresh();
     },

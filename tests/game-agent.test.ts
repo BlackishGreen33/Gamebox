@@ -94,6 +94,32 @@ it("replies to a greeting without opening a Daytona sandbox", async () => {
   }
 });
 
+it("persists an output-limited turn even when the model produced no reply text", async () => {
+  model = new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: simulateReadableStream({
+        initialDelayInMs: null,
+        chunkDelayInMs: null,
+        chunks: [{ type: "finish", finishReason: { unified: "length", raw: "length" }, usage }],
+      }),
+    }),
+  });
+  const chat = mockChatAgent(gameChat);
+  try {
+    const turn = await chat.sendMessage({
+      id: "u1",
+      role: "user",
+      parts: [{ type: "text", text: "Build the first level" }],
+    });
+    expect(turn.chunks).toContainEqual(expect.objectContaining({ type: "finish", finishReason: "length" }));
+    expect(vi.mocked(saveGameTurn).mock.lastCall?.[0].messages.at(-1)?.metadata).toMatchObject({
+      gameboxTurnOutcome: "turnLimited",
+    });
+  } finally {
+    await chat.close();
+  }
+});
+
 it.each([
   { optionId: "walk", label: "Walk" },
   { optionId: "", label: "按住空白鍵滑翔，鬆開後降落" },

@@ -95,7 +95,7 @@ func Outcome(messages []Message) string {
 	if len(messages) > 0 {
 		outcome := messages[len(messages)-1].Metadata.Text("gameboxTurnOutcome")
 		switch outcome {
-		case "idle", "stopped", "turnFailed":
+		case "idle", "stopped", "turnFailed", "turnLimited":
 			return outcome
 		}
 	}

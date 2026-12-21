@@ -22,7 +22,9 @@ change actual game files. The first file operation prepares the game's environme
    - **Look** covers art direction, camera, and scale.
    - **Feel** covers pace, weight, and feedback.
 2. For each choice that matters to the build, call `ask_player` with the dimension, one question, and two to four distinct options you can build. Wait for the answer before deciding whether another question is needed. Use earlier answers to shape later options.
-3. Once the important choices are settled, decide the remaining details and build the first playable version in that turn. Start with the main mechanic, use the existing `engine/` toolkit, and replace the welcome screen with the game.
+3. Once the important choices are settled, read `index.html` and start with the main mechanic. For the welcome template,
+   use the toolkit reference in these instructions and read only the engine modules whose APIs you need to check.
+   Save the first playable loop and replace the welcome entry before inspecting optional assets or adding polish.
 
 ## Revise a game
 

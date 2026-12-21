@@ -161,8 +161,8 @@ export function gamePreviewRevision(messages: UIMessage[]) {
   return edit?.toolCallId ?? firstFileRead;
 }
 
-const turnOutcome = z.enum(["idle", "stopped", "turnFailed"]);
-type TurnOutcome = z.infer<typeof turnOutcome>;
+const turnOutcome = z.enum(["idle", "stopped", "turnFailed", "turnLimited"]);
+export type TurnOutcome = z.infer<typeof turnOutcome>;
 const turnMetadata = z.looseObject({ gameboxTurnOutcome: turnOutcome.optional() });
 
 export function recordChatOutcome(messages: UIMessage[], outcome?: TurnOutcome) {

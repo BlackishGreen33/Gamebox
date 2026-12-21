@@ -102,6 +102,35 @@ it("uses the configured endpoint and credential for titles and streamed tool cal
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
+it.each([
+  { baseURL: "https://api.deepseek.com/v1", model: "deepseek-flash", buildGame: true, effort: "low" },
+  { baseURL: "https://api.deepseek.com/v1", model: "deepseek-flash", buildGame: false, effort: undefined },
+  { baseURL: "https://api.deepseek.com/v1", model: "deepseek-pro", buildGame: true, effort: undefined },
+  { baseURL: "https://provider.example/v1", model: "deepseek-flash", buildGame: true, effort: undefined },
+])(
+  "limits reasoning only for builds on official DeepSeek Flash ($baseURL, $model, $buildGame)",
+  async ({ baseURL, model, buildGame, effort }) => {
+    vi.stubEnv("OPENAI_BASE_URL", baseURL);
+    vi.stubEnv("OPENAI_API_KEY", "fixture");
+    vi.stubEnv("OPENAI_MODEL", model);
+
+    const fetch = vi.fn(async (_input: string, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body)).reasoning_effort).toBe(effort);
+      return Response.json({
+        id: "chatcmpl-test",
+        model,
+        created: 1,
+        choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "Ready" } }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      });
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    await generateText({ model: getGameModel({ buildGame }), prompt: "Build a scene.", maxRetries: 0 });
+    expect(fetch).toHaveBeenCalledOnce();
+  },
+);
+
 it("reports the name of a missing model setting", () => {
   vi.stubEnv("OPENAI_BASE_URL", "https://provider.example/v1");
   vi.stubEnv("OPENAI_API_KEY", "test-provider-key");

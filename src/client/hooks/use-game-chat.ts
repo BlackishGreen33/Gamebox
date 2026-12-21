@@ -6,7 +6,7 @@ import type { ChatSessionPersistedState, TriggerChatTransport } from "@trigger.d
 import { type ChatTransport, type UIMessage, type UIMessageChunk, validateUIMessages } from "ai";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { recoverChat } from "@/client/http";
+import { type ChatRecovery, recoverChat } from "@/client/http";
 import { mintGameChatAccessToken, startGameChatSession } from "@/libs/games/chat-actions";
 import {
   applyChatInput,
@@ -26,19 +26,14 @@ const FIRST_CHUNK_TIMEOUT_MS = 60_000;
 const STREAM_STALL_TIMEOUT_MS = 120_000;
 
 type ChatPhase =
-  | "idle"
+  | Exclude<ChatRecovery["phase"], "start">
   | "checking"
   | "sending"
-  | "queued"
-  | "waitingForWorker"
   | "generating"
   | "stopping"
-  | "stopped"
   | "stopFailed"
   | "sendUnconfirmed"
-  | "connectionLost"
-  | "turnFailed"
-  | "sessionClosed";
+  | "connectionLost";
 
 export function useGameChat({
   gameId,
@@ -183,7 +178,7 @@ export function useGameChat({
         return delivery.current.confirmed ? "connectionLost" : "sendUnconfirmed";
       });
     },
-    onFinish: ({ isAbort, isError, messages: latestMessages }) => {
+    onFinish: ({ finishReason, isAbort, isError, messages: latestMessages }) => {
       if (isAbort || stopping.current) return;
       if (isError) {
         if (delivery.current.agentFailed) onTurnComplete(restoreAssistantParts(latestMessages, replayBase));
@@ -196,7 +191,8 @@ export function useGameChat({
 
       setPhase((current) => {
         if (current === "sessionClosed") return current;
-        return unsent.current ? "sendUnconfirmed" : "idle";
+        if (unsent.current) return "sendUnconfirmed";
+        return finishReason === "length" ? "turnLimited" : "idle";
       });
       onTurnComplete(restoreAssistantParts(latestMessages, replayBase));
     },

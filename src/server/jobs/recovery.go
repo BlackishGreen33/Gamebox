@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -40,10 +41,11 @@ func (b boundary) observation() *int64 {
 }
 
 type recoveryRecords struct {
-	completed  []boundary
-	inputFloor *int64
-	input      []Record
-	err        error
+	completed     []boundary
+	inputFloor    *int64
+	input         []Record
+	outputLimited bool
+	err           error
 }
 
 func cursor(text string) *int64 {
@@ -66,12 +68,28 @@ func (r Record) header(name string) string {
 	return ""
 }
 
+func (r Record) isLengthFinish() bool {
+	if r.header("trigger-control") != "" {
+		return false
+	}
+	data := r.Data
+	var text string
+	if json.Unmarshal(data, &text) == nil {
+		data = json.RawMessage(text)
+	}
+	var chunk struct {
+		Type         string `json:"type"`
+		FinishReason string `json:"finishReason"`
+	}
+	return json.Unmarshal(data, &chunk) == nil && chunk.Type == "finish" && chunk.FinishReason == "length"
+}
+
 type inputRecords struct {
 	rows []Record
 	err  error
 }
 
-func (t Trigger) readRecoveryRecords(ctx context.Context, id string, saved int64, readInputEarly bool) recoveryRecords {
+func (t Trigger) readRecoveryRecords(ctx context.Context, id string, saved int64, readInputEarly, readLegacyFinish bool) recoveryRecords {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var early chan inputRecords
@@ -82,9 +100,13 @@ func (t Trigger) readRecoveryRecords(ctx context.Context, id string, saved int64
 			early <- inputRecords{rows: input, err: err}
 		}()
 	}
+	first := saved
+	if readLegacyFinish && saved > 0 {
+		first--
+	}
 	var after *int64
-	if saved > 0 {
-		previous := saved - 1
+	if first > 0 {
+		previous := first - 1
 		after = &previous
 	}
 	output, err := t.Records(ctx, id, "out", after)
@@ -92,8 +114,8 @@ func (t Trigger) readRecoveryRecords(ctx context.Context, id string, saved int64
 		return recoveryRecords{err: err}
 	}
 	result := recoveryRecords{}
-	for _, record := range output {
-		if record.header("trigger-control") != "turn-complete" {
+	for index, record := range output {
+		if record.Sequence < saved || record.header("trigger-control") != "turn-complete" {
 			continue
 		}
 		mark := boundary{
@@ -103,6 +125,11 @@ func (t Trigger) readRecoveryRecords(ctx context.Context, id string, saved int64
 		result.completed = append(result.completed, mark)
 		if mark.seq == saved {
 			result.inputFloor = mark.resume
+			// Older workers persisted "idle" even after a model output limit.
+			if readLegacyFinish && index > 0 {
+				finish := output[index-1]
+				result.outputLimited = finish.Sequence == saved-1 && finish.isLengthFinish()
+			}
 		}
 	}
 	if early != nil {
@@ -169,8 +196,8 @@ func (t Trigger) Recover(ctx context.Context, id, pending string, chat store.Cha
 	if saved >= 0 {
 		early = make(chan recoveryRecords, 1)
 		// ponytail: Short settled chats can read the input tail while looking up the session.
-		readInputEarly := outcome == "idle" && pending == "" && len(messages) <= 8
-		go func() { early <- t.readRecoveryRecords(earlyCtx, id, saved, readInputEarly) }()
+		readInputEarly := (outcome == "idle" || outcome == "turnLimited") && pending == "" && len(messages) <= 8
+		go func() { early <- t.readRecoveryRecords(earlyCtx, id, saved, readInputEarly, outcome == "idle") }()
 	}
 	session, err := t.Session(ctx, id)
 	if err != nil {
@@ -190,7 +217,7 @@ func (t Trigger) Recover(ctx context.Context, id, pending string, chat store.Cha
 	if early != nil {
 		records = <-early
 	} else {
-		records = t.readRecoveryRecords(ctx, id, saved, false)
+		records = t.readRecoveryRecords(ctx, id, saved, false, false)
 	}
 	if records.err != nil {
 		return Snapshot{}, records.err
@@ -231,6 +258,9 @@ func (t Trigger) Recover(ctx context.Context, id, pending string, chat store.Cha
 	}
 	snapshot.Session = &Replay{PublicAccessToken: access, LastEventID: chat.LastEvent}
 	if next == nil {
+		if records.outputLimited {
+			snapshot.Phase = "turnLimited"
+		}
 		snapshot.Messages = conversation.Display(messages)
 		return snapshot, nil
 	}

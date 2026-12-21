@@ -133,7 +133,13 @@ export const gameChat = chat.agent({
   },
   onTurnComplete: async ({ chatId, uiMessages, chatAccessToken, lastEventId, finishReason, stopped }) => {
     const startedAt = performance.now();
-    const outcome = stopped ? "stopped" : finishReason === "error" ? "turnFailed" : "idle";
+    const outcome = stopped
+      ? "stopped"
+      : finishReason === "error"
+        ? "turnFailed"
+        : finishReason === "length"
+          ? "turnLimited"
+          : "idle";
 
     try {
       await saveGameTurn({
@@ -163,6 +169,7 @@ export const gameChat = chat.agent({
       "game.id": chatId,
       "gen_ai.request.model": getGameModelId(),
       "chat.messages": uiMessages.length,
+      "chat.finish_reason": finishReason,
       // A turn that ends with no cursor cannot be resumed, so a reload
       // replays it — worth being able to count.
       "chat.has_cursor": lastEventId !== undefined,
@@ -194,12 +201,13 @@ export const gameChat = chat.agent({
       return;
     }
 
-    const rates = getModelRates();
-    const model = getGameModel({ includeUsage: Boolean(rates) });
-    const orgId = rates ? await loadGameOrgId(chatId) : undefined;
     const history = chat.history.all();
     const submissions = history.filter(({ role }) => role === "user");
     const { gameboxMode = "auto" } = readGameChatOptions(submissions.at(-1)?.metadata) ?? {};
+    const buildGame = gameboxMode === "auto" || gameboxMode === "build";
+    const rates = getModelRates();
+    const model = getGameModel({ buildGame, includeUsage: Boolean(rates) });
+    const orgId = rates ? await loadGameOrgId(chatId) : undefined;
     const attachments = new Set<string>();
     for (const { metadata } of submissions.toReversed()) {
       const asset = readGameChatOptions(metadata)?.gameboxAsset;
@@ -217,7 +225,7 @@ export const gameChat = chat.agent({
       // through `chat.prompt.set()` because the prompt is static — there is no
       // per-chat or dashboard-versioned part of it to resolve in a hook.
       instructions: [
-        ...(gameboxMode === "auto" || gameboxMode === "build" ? gameInstructions : []),
+        ...(buildGame ? gameInstructions : []),
         { role: "system", content: modeInstructions[gameboxMode] },
         ...(attachments.size
           ? [

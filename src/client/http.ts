@@ -2,6 +2,7 @@ import type { ChatSessionPersistedState } from "@trigger.dev/sdk/chat";
 import type { UIMessage } from "ai";
 import { z } from "zod";
 
+import type { TurnOutcome } from "@/libs/games/chat-delivery";
 import type { SidebarChange } from "@/libs/games/sidebar-change";
 import { type GameVersionAction, gameVersionsSchema } from "@/libs/games/version-contract";
 
@@ -12,7 +13,7 @@ const versionsResponseSchema = z.object({ versions: gameVersionsSchema });
 export type ChatRecovery = {
   messages: UIMessage[];
   hasPreview: boolean;
-  phase: "start" | "sessionClosed" | "queued" | "waitingForWorker" | "idle" | "stopped" | "turnFailed";
+  phase: "start" | "sessionClosed" | "queued" | "waitingForWorker" | TurnOutcome;
   received: boolean;
   session?: ChatSessionPersistedState;
   failedInputSeq?: number;

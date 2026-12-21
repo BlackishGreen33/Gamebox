@@ -106,8 +106,9 @@ export function ChatThread({
       (part) => isToolUIPart(part) && getToolName(part) === ASK_PLAYER && part.state === "input-available",
     ),
   );
+  const incompleteTurn = phase === "turnFailed" || phase === "turnLimited";
   const canAnswer =
-    pendingQuestion && !outOfCredits && !busy && (phase === "idle" || phase === "stopped" || phase === "turnFailed");
+    pendingQuestion && !outOfCredits && !busy && (phase === "idle" || phase === "stopped" || incompleteTurn);
   const needsReconnect = phase === "connectionLost" || phase === "sendUnconfirmed";
   const status = phase === "idle" ? (pendingQuestion ? chat.waitingForAnswer : "") : chat[phase];
   const inBackground = phase === "waitingForWorker" || phase === "queued" || phase === "generating";
@@ -378,13 +379,13 @@ export function ChatThread({
                 <Clock3Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               ) : busy ? (
                 <Spinner aria-hidden className="mt-0.5 shrink-0 text-primary" />
-              ) : needsReconnect || phase === "turnFailed" || phase === "stopFailed" ? (
+              ) : needsReconnect || incompleteTurn || phase === "stopFailed" ? (
                 <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
               ) : null}
               <div className="min-w-0">
                 <p className="font-medium">{status}</p>
                 {inBackground && <p className="mt-0.5 text-xs text-muted-foreground">{chat.workingInBackground}</p>}
-                {phase === "turnFailed" && !canAnswer && (
+                {incompleteTurn && !canAnswer && (
                   <p className="mt-0.5 text-xs text-muted-foreground">{chat.continueAfterFailure}</p>
                 )}
               </div>

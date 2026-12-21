@@ -19,7 +19,10 @@ export function getGameModelId() {
 }
 
 // Resolve on demand. This module is shared by Next.js and the Trigger.dev worker.
-export function getGameModel({ includeUsage = false }: { includeUsage?: boolean } = {}) {
+export function getGameModel({
+  includeUsage = false,
+  buildGame = false,
+}: { includeUsage?: boolean; buildGame?: boolean } = {}) {
   const parsed = modelEnv.safeParse(process.env);
 
   if (!parsed.success) {
@@ -28,10 +31,13 @@ export function getGameModel({ includeUsage = false }: { includeUsage?: boolean 
   }
 
   const { OPENAI_BASE_URL, OPENAI_API_KEY, OPENAI_MODEL } = parsed.data;
+  const lowerBuildReasoning =
+    buildGame && OPENAI_MODEL === "deepseek-flash" && new URL(OPENAI_BASE_URL).origin === "https://api.deepseek.com";
   return createOpenAICompatible({
     name: "openai-compatible",
     baseURL: OPENAI_BASE_URL,
     apiKey: OPENAI_API_KEY,
     includeUsage,
+    transformRequestBody: lowerBuildReasoning ? (body) => ({ ...body, reasoning_effort: "low" }) : undefined,
   }).chatModel(OPENAI_MODEL);
 }

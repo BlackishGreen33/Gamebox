@@ -122,10 +122,7 @@ test("GB-01 only applies the last real change from a finished turn", async ({ pa
 
   await prompt(page).fill("Try an edit that cannot match");
   await send(page).click();
-  await page
-    .getByRole("button", { name: /Agent activity/ })
-    .last()
-    .click();
+  await page.getByRole("button", { name: /Agent activity.*Failed/ }).click();
   await expect(page.getByText("Text not found", { exact: false })).toBeVisible();
   await expect(openLatest(page)).toHaveCount(0);
   await expect(iframe(page).locator("output")).toHaveText("1");
@@ -134,6 +131,100 @@ test("GB-01 only applies the last real change from a finished turn", async ({ pa
   await prompt(page).fill("Try again");
   await send(page).click();
   await expect(iframe(page).locator("output")).toHaveText("0");
+  await expect(openLatest(page)).toHaveText(en.preview.playThisVersion);
+  expect(count(requests, previewPath)).toBe(2);
+});
+
+test("a model output limit is visible live and after reload and the conversation can continue", async ({ page }) => {
+  const limit = "The model reached its output limit.";
+  let saved: UIMessage | undefined;
+  let followUp = false;
+  await mountWorkspace(page, {}, (route, url) => {
+    if (url.pathname === chatPath) {
+      return route.fulfill({
+        json: { messages: saved ? [saved] : [], phase: saved ? "turnLimited" : "idle", hasPreview: false },
+      });
+    }
+    if (url.pathname === turnsPath) {
+      if (saved) {
+        followUp = true;
+        return route.fulfill({ json: { chunks: turn("continued", []) } });
+      }
+      saved = { ...route.request().postDataJSON(), metadata: { gameboxTurnOutcome: "turnLimited" } };
+      return route.fulfill({ json: { chunks: [{ type: "finish", finishReason: "length" }] } });
+    }
+  });
+  await page.goto(workspaceOrigin + gamePath);
+  await prompt(page).fill("Build the first level");
+  await send(page).click();
+  const notice = page.getByText(limit, { exact: true }).last();
+  await expect(notice).toBeVisible();
+  await expect(page.getByText(en.chat.continueAfterFailure, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: en.chat.reconnect })).toHaveCount(0);
+
+  await page.reload();
+  await expect(notice).toBeVisible();
+  await prompt(page).fill("Start with the controls");
+  await send(page).click();
+  await expect(page.getByText("Try: pick up one pinecone. The score should be 1.", { exact: true })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  expect(followUp).toBe(true);
+});
+
+test("a file read leaves the preview closed until the player opens it", async ({ page }) => {
+  const chunks: UIMessageChunk[] = [
+    { type: "start", messageId: "read-reply" },
+    { type: "tool-input-available", toolCallId: "read", toolName: "read_file", input: { path: "index.html" } },
+    { type: "tool-output-available", toolCallId: "read", output: { status: "read" } },
+    { type: "finish", finishReason: "stop" },
+  ];
+  const requests = await mountWorkspace(page, {}, (route, url) => {
+    if (url.pathname === turnsPath) return route.fulfill({ json: { chunks } });
+    if (url.pathname === previewPath) return previewResponse(route, undefined, "/welcome");
+    return mockGame(route, url);
+  });
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto(workspaceOrigin + gamePath);
+  await prompt(page).fill("Inspect the existing files");
+  await send(page).click();
+  const open = page.getByRole("button", { name: en.preview.open, exact: true });
+  await expect(open).toBeVisible();
+  expect(count(requests, previewPath)).toBe(0);
+  await open.click();
+  const preview = page.getByRole("region", { name: en.preview.title });
+  await expect(preview.getByRole("status")).toHaveText(en.preview.notReady);
+  await expect(page.getByRole("button", { name: en.preview.hide, exact: true })).toBeVisible();
+  expect(count(requests, previewPath)).toBe(1);
+});
+
+test("a preview opened after an edit stays open when its template is not ready", async ({ page }) => {
+  let round = 0;
+  const requests = await mountWorkspace(page, {}, (route, url) => {
+    if (url.pathname === turnsPath) {
+      round++;
+      return route.fulfill({
+        json: { chunks: turn(`reply-${round}`, [{ toolCallId: `write-${round}`, output: { status: "changed" } }]) },
+      });
+    }
+    if (url.pathname === previewPath) {
+      return round === 1 ? previewResponse(route, undefined, "/welcome") : previewResponse(route, version2, "/play");
+    }
+    return mockGame(route, url);
+  });
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto(workspaceOrigin + gamePath);
+  await prompt(page).fill("Add the game files");
+  await send(page).click();
+  const preview = page.getByRole("region", { name: en.preview.title });
+  await expect(preview.getByRole("status")).toHaveText(en.preview.notReady);
+  await expect(page.getByRole("button", { name: en.preview.hide, exact: true })).toBeVisible();
+  await expect(openLatest(page)).toHaveCount(0);
+
+  await prompt(page).fill("Finish the game");
+  await send(page).click();
+  await iframe(page).getByRole("button", { name: "Start", exact: true }).click();
+  await iframe(page).getByRole("button", { name: "Pick up" }).click();
+  await expect(iframe(page).locator("output")).toHaveText("1");
   await expect(openLatest(page)).toHaveText(en.preview.playThisVersion);
   expect(count(requests, previewPath)).toBe(2);
 });
