@@ -374,8 +374,8 @@ export function ChatPreview({
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      // Keep the existing confirmation when reloading a live link.
-                      if (waitingForFrame && data && Date.now() < data.refreshAt) {
+                      // Reuse the link if the game responded. Otherwise request a preview to wake an idle sandbox.
+                      if (frameHealth === "renderTimeout" && data && Date.now() < data.refreshAt) {
                         setReload((current) => current + 1);
                       } else {
                         void refetch();

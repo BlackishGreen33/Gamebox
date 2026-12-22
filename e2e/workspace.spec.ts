@@ -229,6 +229,32 @@ test("a preview opened after an edit stays open when its template is not ready",
   expect(count(requests, previewPath)).toBe(2);
 });
 
+test("retry requests a new preview when the sandbox does not respond", async ({ page }) => {
+  await page.clock.install();
+  let previewRequests = 0;
+  const requests = await mountWorkspace(page, { messages: [user, assistant], hasPreview: true }, (route, url) => {
+    if (url.pathname === previewPath) {
+      previewRequests++;
+      return previewResponse(route, version1, previewRequests === 1 ? "/stopped" : "/play");
+    }
+    if (url.origin === sandboxOrigin && url.pathname === "/stopped") {
+      return route.fulfill({ status: 400, contentType: "text/html", body: "<p>Sandbox is stopped</p>" });
+    }
+    return mockGame(route, url);
+  });
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto(workspaceOrigin + gamePath);
+  await iframe(page).getByText("Sandbox is stopped").waitFor();
+  await page.clock.fastForward(12_001);
+
+  const preview = page.getByRole("region", { name: en.preview.title });
+  await expect(preview.getByRole("alert")).toContainText(en.preview.loadTimeout);
+  await preview.getByRole("button", { name: en.retry, exact: true }).click();
+  await expect(iframe(page).getByRole("button", { name: "Start", exact: true })).toBeVisible();
+  await expect(preview.getByRole("alert")).toHaveCount(0);
+  expect(count(requests, previewPath)).toBe(2);
+});
+
 test("GB-02 cancels restore and keeps the captured version through conflicts", async ({ page }) => {
   let outcome = "stale";
   let revision = version2;
